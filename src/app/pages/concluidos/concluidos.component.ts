@@ -146,14 +146,16 @@ export class ConcluidosComponent {
   editMotivo = "";
   editClienteNomeOriginal = "";
   editEmpresaId = "";
+  private editEmpresaIdOriginal = "";
   editEmpresaNomeOriginal = "";
   editFuncionarioId = "";
+  private editFuncionarioIdOriginal = "";
   editFuncionarioNomeOriginal = "";
   editContextoSistemaId = "";
   editSistemasRelacionados: string[] = [];
   editData = "";
   editTempoChamado = "";
-  editTempoNaoRegistrado = false;
+  private editTempoOriginal: number | null = null;
   editResolucao = "";
   editUsaEmpresa = false;
   editFuncionarios: Funcionario[] = [];
@@ -340,7 +342,7 @@ export class ConcluidosComponent {
     this.editMotivo = item.motivo || "";
     this.editData = item.data || "";
     const tempoAtendimentoMinutos = this.getTempoAtendimentoMinutos(item);
-    this.editTempoNaoRegistrado = tempoAtendimentoMinutos == null;
+    this.editTempoOriginal = tempoAtendimentoMinutos;
     this.editTempoChamado = tempoAtendimentoMinutos == null
       ? ""
       : this.formatTempoChamado(tempoAtendimentoMinutos);
@@ -354,8 +356,10 @@ export class ConcluidosComponent {
     this.editFuncionarios = [];
 
     this.editEmpresaId = item.empresaId || this.getEmpresaIdByNome(item.empresa || "");
+    this.editEmpresaIdOriginal = this.editEmpresaId;
     this.editEmpresaNomeOriginal = item.empresa || "";
     this.editFuncionarioId = item.funcionarioId || "";
+    this.editFuncionarioIdOriginal = this.editFuncionarioId;
     this.editFuncionarioNomeOriginal = item.funcionario || "";
     this.editContextoSistemaId = item.contextoSistemaId || "";
     this.editSistemasRelacionados = this.sanitizeSistemaIds(
@@ -389,7 +393,7 @@ export class ConcluidosComponent {
     this.editSistemasRelacionados = [];
     this.editData = "";
     this.editTempoChamado = "";
-    this.editTempoNaoRegistrado = false;
+    this.editTempoOriginal = null;
     this.editResolucao = "";
     this.editUsaEmpresa = false;
     this.editFuncionarios = [];
@@ -410,9 +414,7 @@ export class ConcluidosComponent {
     if (!this.editId) return;
     const motivo = this.editMotivo.trim();
     const data = this.editData;
-    const tempoAtendimentoMinutos = this.editTempoNaoRegistrado
-      ? undefined
-      : this.getTempoChamadoMinutos(this.editTempoChamado);
+    const tempoAtendimentoMinutos = this.getTempoChamadoMinutos(this.editTempoChamado);
     const resolucao = this.editResolucao.trim();
     const empresa = this.getEmpresaNomeById(this.editEmpresaId) || this.editEmpresaNomeOriginal;
     const funcionario =
@@ -424,12 +426,17 @@ export class ConcluidosComponent {
       return;
     }
 
-    if (!this.editEmpresaId || !empresa || !this.editFuncionarioId || !funcionario) {
+    const vinculoCompleto = !!(this.editEmpresaId && empresa && this.editFuncionarioId && funcionario);
+    const registrandoTempoSemAlterarVinculo =
+      this.editTempoOriginal === null && typeof tempoAtendimentoMinutos === "number" &&
+      this.editEmpresaId === this.editEmpresaIdOriginal &&
+      this.editFuncionarioId === this.editFuncionarioIdOriginal;
+    if (!vinculoCompleto && !registrandoTempoSemAlterarVinculo) {
       this.toast.show("Preencha empresa e funcionário.", "error");
       return;
     }
 
-    if (tempoAtendimentoMinutos === undefined && !this.editTempoNaoRegistrado) {
+    if (tempoAtendimentoMinutos === undefined) {
       return;
     }
 
@@ -438,10 +445,6 @@ export class ConcluidosComponent {
         motivo,
         data,
         resolucao,
-        empresa,
-        empresaId: this.editEmpresaId,
-        funcionario,
-        funcionarioId: this.editFuncionarioId,
         contextoSistemaId: this.editContextoSistemaId.trim(),
         sistemasRelacionados: this.sanitizeSistemaIds(
           this.editSistemasRelacionados,
@@ -449,13 +452,19 @@ export class ConcluidosComponent {
           this.editEmpresaId
         )
       };
-      if (this.editUsaEmpresa) {
-        payload.cliente = empresa;
-        payload.clienteNome = empresa;
+      if (vinculoCompleto) {
+        payload.empresa = empresa;
+        payload.empresaId = this.editEmpresaId;
+        payload.funcionario = funcionario;
+        payload.funcionarioId = this.editFuncionarioId;
+        if (this.editUsaEmpresa) {
+          payload.cliente = empresa;
+          payload.clienteNome = empresa;
+        }
       }
-      if (!this.editTempoNaoRegistrado) {
-        payload.tempoAtendimento = tempoAtendimentoMinutos ?? null;
-        payload.tempoAtendimentoMinutos = tempoAtendimentoMinutos ?? null;
+      if (tempoAtendimentoMinutos !== this.editTempoOriginal) {
+        payload.tempoAtendimento = tempoAtendimentoMinutos;
+        payload.tempoAtendimentoMinutos = tempoAtendimentoMinutos;
       }
       await this.chamadosService.updateChamado(this.editId, payload);
       this.runInZone(() => {
@@ -1054,7 +1063,6 @@ export class ConcluidosComponent {
   }
 
   onEditTempoChamadoChange(value: string) {
-    if (this.editTempoNaoRegistrado) return;
     this.editTempoChamado = this.sanitizeTempoChamadoInput(value);
   }
 

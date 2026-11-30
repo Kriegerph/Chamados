@@ -341,8 +341,7 @@
                 maxlength="5"
                 [ngModel]="editTempoChamado"
                 (ngModelChange)="onEditTempoChamadoChange($event)"
-                [readonly]="editTempoNaoRegistrado"
-                [placeholder]="editTempoNaoRegistrado ? 'Tempo não registrado' : 'HH:mm'"
+                placeholder="HH:mm"
                 pattern="\d{2}:[0-5]\d"
               />
             </label>

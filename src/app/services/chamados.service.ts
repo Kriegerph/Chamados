@@ -245,7 +245,7 @@ export class ChamadosService {
       );
     }
 
-    if (!("data" in patch)) {
+    if (!("data" in patch) && !("tempoAtendimentoMinutos" in patch)) {
       await updateDoc(ref, patch);
       this.applyLocalPatch(id, patch);
       return;
@@ -262,6 +262,17 @@ export class ChamadosService {
         const inicio = this.getInicioAtendimento(chamado);
         if (!this.getTimestamp(chamado.dataInicioAtendimento) && inicio) {
           campos.dataInicioAtendimento = inicio;
+        }
+      } else if (typeof campos.tempoAtendimentoMinutos === "number") {
+        const fimRegistrado = this.getTimestamp(chamado.dataFimAtendimento) ??
+          this.getTimestamp(chamado.dataFechamento) ?? this.getTimestamp(chamado.concluidoEm);
+        const fim = chamado.tipoCadastro === "antigo"
+          ? this.getTimestamp(chamado.criadoEm) ?? fimRegistrado
+          : fimRegistrado;
+        if (fim) {
+          campos.dataInicioAtendimento = Timestamp.fromMillis(
+            fim.toMillis() - campos.tempoAtendimentoMinutos * 60_000
+          );
         }
       }
 
