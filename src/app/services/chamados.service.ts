@@ -8,6 +8,7 @@ import {
   deleteDoc,
   doc,
   onSnapshot,
+  runTransaction,
   serverTimestamp,
   updateDoc
 } from "firebase/firestore";
@@ -172,12 +173,7 @@ export class ChamadosService {
   ) {
     const uid = this.getUidOrThrow();
     const ref = doc(this.firebase.db, "users", uid, "chamados", id);
-    const chamadoAtual = this.todosStateSubject.value.data.find((item) => item.id === id);
     const dataFimAtendimento = Timestamp.now();
-    const dataInicioAtendimento =
-      this.getTimestamp(chamadoAtual?.dataInicioAtendimento) ??
-      this.getTimestamp(chamadoAtual?.criadoEm) ??
-      this.getTimestamp(chamadoAtual?.data);
 
     const payload: Partial<Chamado> & { concluidoEm: any; dataFechamento: any } = {
       status: "concluido",
@@ -205,25 +201,34 @@ export class ChamadosService {
       payload.clienteNome = data.empresa;
     }
 
-    if (dataInicioAtendimento) {
-      payload.dataInicioAtendimento = dataInicioAtendimento;
-      const tempoAtendimentoMinutos = this.calcularTempoAtendimentoMinutos(
-        dataInicioAtendimento,
-        dataFimAtendimento
-      );
-      payload.tempoAtendimentoMinutos = tempoAtendimentoMinutos;
-      payload.tempoAtendimento = tempoAtendimentoMinutos;
-    }
+    const finalizacao = await runTransaction(this.firebase.db, async (transaction) => {
+      const snapshot = await transaction.get(ref);
+      const chamado = snapshot.data() as Chamado | undefined;
+      if (!chamado) throw new Error("Chamado não encontrado.");
+      if (chamado.status === "concluido") return null;
 
-    await updateDoc(ref, payload as any);
+      const dataInicioAtendimento = this.getInicioAtendimento(chamado);
+      const patch = { ...payload };
+      if (dataInicioAtendimento) {
+        const minutos = this.calcularTempoAtendimentoMinutos(dataInicioAtendimento, dataFimAtendimento);
+        patch.dataInicioAtendimento = dataInicioAtendimento;
+        patch.tempoAtendimentoMinutos = minutos;
+        patch.tempoAtendimento = minutos;
+      }
+
+      transaction.update(ref, patch);
+      return patch;
+    });
+
+    if (!finalizacao) return;
     this.applyLocalPatch(id, {
-      ...payload,
+      ...finalizacao,
       concluidoEm: dataFimAtendimento,
       dataFechamento: dataFimAtendimento
     });
   }
 
-  async updateChamado(id: string, data: Partial<Chamado>) {
+  async updateChamado(id: string, data: Partial<Omit<Chamado, "dataInicioAtendimento" | "dataFimAtendimento">>) {
     const uid = this.getUidOrThrow();
     const ref = doc(this.firebase.db, "users", uid, "chamados", id);
     const patch: Partial<Chamado> = { ...data };
@@ -240,8 +245,30 @@ export class ChamadosService {
       );
     }
 
-    await updateDoc(ref, patch as any);
-    this.applyLocalPatch(id, patch);
+    if (!("data" in patch)) {
+      await updateDoc(ref, patch);
+      this.applyLocalPatch(id, patch);
+      return;
+    }
+
+    const edicao = await runTransaction(this.firebase.db, async (transaction) => {
+      const snapshot = await transaction.get(ref);
+      const chamado = snapshot.data() as Chamado | undefined;
+      if (!chamado) throw new Error("Chamado não encontrado.");
+
+      const campos = { ...patch };
+      if (chamado.status === "aberto") {
+        // Chamados legados podem guardar o horário original no campo de data editável.
+        const inicio = this.getInicioAtendimento(chamado);
+        if (!this.getTimestamp(chamado.dataInicioAtendimento) && inicio) {
+          campos.dataInicioAtendimento = inicio;
+        }
+      }
+
+      transaction.update(ref, campos);
+      return campos;
+    });
+    this.applyLocalPatch(id, edicao);
   }
 
   async deleteChamado(id: string) {
@@ -380,11 +407,16 @@ export class ChamadosService {
     return null;
   }
 
+  private getInicioAtendimento(chamado: Chamado): Timestamp | null {
+    return this.getTimestamp(chamado.dataInicioAtendimento) ??
+      this.getTimestamp(chamado.criadoEm) ??
+      this.getTimestamp(chamado.data);
+  }
+
   private normalizeChamado(chamado: Chamado): Chamado {
     const dataTimestamp = this.getTimestamp(chamado.data);
     const criadoEm = this.getTimestamp(chamado.criadoEm) ?? dataTimestamp;
-    const dataInicioAtendimento =
-      this.getTimestamp(chamado.dataInicioAtendimento) ?? criadoEm;
+    const dataInicioAtendimento = this.getInicioAtendimento(chamado);
     const concluidoEm =
       this.getTimestamp(chamado.concluidoEm) ??
       this.getTimestamp(chamado.dataFechamento) ??
@@ -399,8 +431,12 @@ export class ChamadosService {
       concluidoEm;
     const data = this.normalizeDataField(chamado.data);
     const tempoAtendimentoMinutos =
-      chamado.tempoAtendimentoMinutos ??
-      this.normalizeTempoAtendimentoMinutos(chamado.tempoAtendimento);
+      this.normalizeTempoAtendimentoMinutos(chamado.tempoAtendimentoMinutos) ??
+      this.normalizeTempoAtendimentoMinutos(chamado.tempoAtendimento) ??
+      (chamado.status === "concluido" && chamado.tipoCadastro !== "antigo" &&
+        dataInicioAtendimento && dataFimAtendimento
+        ? this.calcularTempoAtendimentoMinutos(dataInicioAtendimento, dataFimAtendimento)
+        : null);
 
     return {
       ...chamado,
