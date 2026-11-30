@@ -14,7 +14,7 @@ import { ToastService } from "../../services/toast.service";
 import { getSistemasSecundarios } from "../../utils/sistemas-secundarios.util";
 
 type StatusFiltroRelatorio = StatusChamado | "ambos";
-type TempoFiltroRelatorio = "todos" | "com-tempo";
+type TempoFiltroRelatorio = "todos" | "com-tempo" | "sem-tempo";
 type TipoRelatorio =
   | "detalhado-chamados"
   | "tempo-por-empresa"
@@ -297,13 +297,12 @@ export class RelatoriosComponent {
       totalChamadosFiltrados: filtrados.length,
       totalEmpresasFiltradas: empresasNosResultados.size,
       totalChamadosComTempo: temposRegistrados.length,
-      tempoTotalLabel: this.formatTempoMinutos(
-        temposRegistrados.reduce(
-          (total, item) => total + this.getTempoAtendimentoMinutos(item.tempoAtendimentoMinutos),
-          0
-        ),
-        "Sem tempo registrado"
-      ),
+      tempoTotalLabel: temposRegistrados.length > 0
+        ? this.formatTempoMinutos(temposRegistrados.reduce(
+            (total, item) => total + this.getTempoAtendimentoMinutos(item.tempoAtendimentoMinutos),
+            0
+          ))
+        : "Sem tempo registrado",
       mensagemResultado:
         mensagemResultado ||
         (dataset.rows.length === 0 ? "Nenhum dado corresponde aos filtros selecionados." : null)
@@ -338,8 +337,11 @@ export class RelatoriosComponent {
         return false;
       }
 
-      if (filtros.tempo === "com-tempo" && !this.hasTempoAtendimento(item.tempoAtendimentoMinutos)) {
-        return false;
+      if (filtros.tempo !== "todos") {
+        const temTempo = this.hasTempoAtendimento(item.tempoAtendimentoMinutos);
+        if (temTempo !== (filtros.tempo === "com-tempo")) {
+          return false;
+        }
       }
 
       if (filtros.sistemaPrincipalId && item.contextoSistemaId?.trim() !== filtros.sistemaPrincipalId) {
