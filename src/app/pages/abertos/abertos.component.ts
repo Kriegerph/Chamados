@@ -93,6 +93,7 @@ export class AbertosComponent {
   editFuncionarios: Funcionario[] = [];
   editCarregandoFuncionarios = false;
 
+  readonly alterandoPausa = new Set<string>();
   readonly vm$: Observable<AbertosViewModel>;
 
   constructor(
@@ -521,6 +522,24 @@ export class AbertosComponent {
       });
     } catch (err: any) {
       this.toast.show(`Erro ao atualizar: ${err.message}`, "error");
+    }
+  }
+
+  async alternarPausaAtendimento(item: Chamado) {
+    const id = item.id;
+    if (!id || this.alterandoPausa.has(id)) return;
+
+    const pausar = !item.pausaAtendimentoDesde;
+    this.alterandoPausa.add(id);
+    try {
+      const alterado = await this.chamadosService.alterarPausaAtendimento(id, pausar);
+      if (alterado) this.toast.show(pausar ? "Tempo pausado." : "Contagem retomada.", "success");
+    } catch (error) {
+      const mensagem = error instanceof Error ? error.message : "Tente novamente.";
+      this.toast.show(`Não foi possível ${pausar ? "pausar" : "retomar"} o chamado. ${mensagem}`, "error");
+    } finally {
+      this.alterandoPausa.delete(id);
+      this.cdr.markForCheck();
     }
   }
 

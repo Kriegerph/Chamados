@@ -69,6 +69,16 @@
             <td class="col-acoes">
               <div class="btn-group action-buttons">
                 <button
+                  class="btn abertos-action-btn abertos-action-btn-neutral abertos-action-btn-pausa"
+                  [class.abertos-pausa-ativa]="!!item.pausaAtendimentoDesde"
+                  type="button"
+                  [disabled]="!item.id || alterandoPausa.has(item.id)"
+                  [attr.title]="item.pausaAtendimentoDesde ? 'Tempo pausado. Retomar a contagem.' : 'Pausar a contagem do tempo'"
+                  (click)="alternarPausaAtendimento(item)"
+                >
+                  {{ item.pausaAtendimentoDesde ? 'Retomar' : 'Pausar' }}
+                </button>
+                <button
                   class="btn abertos-action-btn abertos-action-btn-neutral"
                   type="button"
                   (click)="abrirModalEditar(item)"

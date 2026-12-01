@@ -26,6 +26,8 @@ export interface Chamado {
   dataFechamento?: Timestamp | null;
   dataInicioAtendimento?: Timestamp | null;
   dataFimAtendimento?: Timestamp | null;
+  pausaAtendimentoDesde?: Timestamp | null;
+  tempoPausadoMs?: number;
   tempoAtendimento?: number | null;
   tempoAtendimentoMinutos?: number | null;
   tipoCadastro: TipoCadastro;

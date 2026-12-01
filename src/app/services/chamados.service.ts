@@ -173,8 +173,6 @@ export class ChamadosService {
   ) {
     const uid = this.getUidOrThrow();
     const ref = doc(this.firebase.db, "users", uid, "chamados", id);
-    const dataFimAtendimento = Timestamp.now();
-
     const payload: Partial<Chamado> & { concluidoEm: any; dataFechamento: any } = {
       status: "concluido",
       resolucao: data.resolucao,
@@ -184,8 +182,7 @@ export class ChamadosService {
         data.contextoSistemaId
       ),
       concluidoEm: serverTimestamp() as any,
-      dataFechamento: serverTimestamp() as any,
-      dataFimAtendimento
+      dataFechamento: serverTimestamp() as any
     };
 
     if (typeof data.motivo === "string") {
@@ -207,10 +204,16 @@ export class ChamadosService {
       if (!chamado) throw new Error("Chamado não encontrado.");
       if (chamado.status === "concluido") return null;
 
+      const dataFimAtendimento = Timestamp.now();
       const dataInicioAtendimento = this.getInicioAtendimento(chamado);
-      const patch = { ...payload };
+      const tempoPausadoMs = this.getTempoPausadoMs(chamado, dataFimAtendimento);
+      const patch = { ...payload, dataFimAtendimento };
+      if (this.getTimestamp(chamado.pausaAtendimentoDesde)) {
+        patch.pausaAtendimentoDesde = null;
+        patch.tempoPausadoMs = tempoPausadoMs;
+      }
       if (dataInicioAtendimento) {
-        const minutos = this.calcularTempoAtendimentoMinutos(dataInicioAtendimento, dataFimAtendimento);
+        const minutos = this.calcularTempoAtendimentoMinutos(dataInicioAtendimento, dataFimAtendimento, tempoPausadoMs);
         patch.dataInicioAtendimento = dataInicioAtendimento;
         patch.tempoAtendimentoMinutos = minutos;
         patch.tempoAtendimento = minutos;
@@ -223,12 +226,35 @@ export class ChamadosService {
     if (!finalizacao) return;
     this.applyLocalPatch(id, {
       ...finalizacao,
-      concluidoEm: dataFimAtendimento,
-      dataFechamento: dataFimAtendimento
+      concluidoEm: finalizacao.dataFimAtendimento,
+      dataFechamento: finalizacao.dataFimAtendimento
     });
   }
 
-  async updateChamado(id: string, data: Partial<Omit<Chamado, "dataInicioAtendimento" | "dataFimAtendimento">>) {
+  async alterarPausaAtendimento(id: string, pausar: boolean): Promise<boolean> {
+    const uid = this.getUidOrThrow();
+    const ref = doc(this.firebase.db, "users", uid, "chamados", id);
+    const patch = await runTransaction(this.firebase.db, async (transaction) => {
+      const chamado = (await transaction.get(ref)).data() as Chamado | undefined;
+      if (chamado?.status !== "aberto") throw new Error("O chamado não está mais em aberto.");
+
+      const pausaAtiva = this.getTimestamp(chamado.pausaAtendimentoDesde);
+      if (Boolean(pausaAtiva) === pausar) return null;
+
+      const agora = Timestamp.now();
+      const campos = pausar
+        ? { pausaAtendimentoDesde: agora }
+        : { pausaAtendimentoDesde: null, tempoPausadoMs: this.getTempoPausadoMs(chamado, agora) };
+      transaction.update(ref, campos);
+      return campos;
+    });
+    // O listener aplica a mudança na tela, inclusive quando outra aba já atualizou o chamado.
+    return patch !== null;
+  }
+
+  async updateChamado(id: string, data: Partial<Omit<Chamado,
+    "dataInicioAtendimento" | "dataFimAtendimento" | "pausaAtendimentoDesde" | "tempoPausadoMs"
+  >>) {
     const uid = this.getUidOrThrow();
     const ref = doc(this.firebase.db, "users", uid, "chamados", id);
     const patch: Partial<Chamado> = { ...data };
@@ -446,7 +472,11 @@ export class ChamadosService {
       this.normalizeTempoAtendimentoMinutos(chamado.tempoAtendimento) ??
       (chamado.status === "concluido" && chamado.tipoCadastro !== "antigo" &&
         dataInicioAtendimento && dataFimAtendimento
-        ? this.calcularTempoAtendimentoMinutos(dataInicioAtendimento, dataFimAtendimento)
+        ? this.calcularTempoAtendimentoMinutos(
+            dataInicioAtendimento,
+            dataFimAtendimento,
+            this.getTempoPausadoMs(chamado, dataFimAtendimento)
+          )
         : null);
 
     return {
@@ -510,10 +540,18 @@ export class ChamadosService {
 
   private calcularTempoAtendimentoMinutos(
     dataInicioAtendimento: Timestamp,
-    dataFimAtendimento: Timestamp
+    dataFimAtendimento: Timestamp,
+    tempoPausadoMs: number
   ): number {
-    const diffMs = dataFimAtendimento.toMillis() - dataInicioAtendimento.toMillis();
-    return Math.max(0, Math.floor(diffMs / 60000));
+    const tempoAtivoMs = dataFimAtendimento.toMillis() - dataInicioAtendimento.toMillis() - tempoPausadoMs;
+    return Math.max(0, Math.floor(tempoAtivoMs / 60000));
+  }
+
+  private getTempoPausadoMs(chamado: Chamado, ate: Timestamp): number {
+    const acumulado = chamado.tempoPausadoMs ?? 0;
+    const desde = this.getTimestamp(chamado.pausaAtendimentoDesde);
+    const pausaAtual = desde ? Math.max(0, ate.toMillis() - desde.toMillis()) : 0;
+    return Math.max(0, acumulado) + pausaAtual;
   }
 
   private toErrorMessage(error: unknown): string {
