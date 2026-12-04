@@ -3,7 +3,7 @@ import { ChangeDetectionStrategy, ChangeDetectorRef, Component, Input, NgZone } 
 import { FormsModule } from "@angular/forms";
 import { Router } from "@angular/router";
 import { Timestamp } from "firebase/firestore";
-import { combineLatest, map, Observable } from "rxjs";
+import { BehaviorSubject, combineLatest, defer, map, Observable, startWith, timer } from "rxjs";
 import { Chamado, OrigemChamado } from "../../models/chamado.model";
 import { Cliente } from "../../models/cliente.model";
 import { DataState } from "../../models/data-state.model";
@@ -21,10 +21,21 @@ type AbertoItemView = Chamado & {
   isLegacy: boolean;
 };
 
+type FiltroFila = "todos" | "em-atendimento" | "pausados";
+
+type ControlesFila = {
+  filtro: FiltroFila;
+  busca: string;
+  ordem: "recentes" | "antigos";
+};
+
 type AbertosViewModel = {
   carregando: boolean;
   erro: string | null;
   abertos: AbertoItemView[];
+  chamadosVisiveis: AbertoItemView[];
+  pausados: number;
+  controlesFila: ControlesFila;
   clientes: Cliente[];
   empresas: Empresa[];
   sistemas: SistemaOptionView[];
@@ -94,6 +105,20 @@ export class AbertosComponent {
   editCarregandoFuncionarios = false;
 
   readonly alterandoPausa = new Set<string>();
+  readonly agora$ = defer(() => timer(1000, 1000).pipe(
+    map(() => Date.now()),
+    startWith(Date.now())
+  ));
+  readonly filtrosFila: ReadonlyArray<{ valor: FiltroFila; rotulo: string }> = [
+    { valor: "todos", rotulo: "Todos" },
+    { valor: "em-atendimento", rotulo: "Em atendimento" },
+    { valor: "pausados", rotulo: "Pausados" }
+  ];
+  private readonly controlesFilaSubject = new BehaviorSubject<ControlesFila>({
+    filtro: "todos",
+    busca: "",
+    ordem: "recentes"
+  });
   readonly vm$: Observable<AbertosViewModel>;
 
   constructor(
@@ -111,10 +136,11 @@ export class AbertosComponent {
       this.chamadosService.todosState$,
       this.clientesService.clientesState$,
       this.empresasService.empresasState$,
-      this.sistemasService.sistemasState$
+      this.sistemasService.sistemasState$,
+      this.controlesFilaSubject
     ]).pipe(
-      map(([chamadosState, clientesState, empresasState, sistemasState]) =>
-        this.buildViewModel(chamadosState, clientesState, empresasState, sistemasState)
+      map(([chamadosState, clientesState, empresasState, sistemasState, controlesFila]) =>
+        this.buildViewModel(chamadosState, clientesState, empresasState, sistemasState, controlesFila)
       )
     );
   }
@@ -555,11 +581,32 @@ export class AbertosComponent {
     }
   }
 
+  atualizarControlesFila(alteracoes: Partial<ControlesFila>) {
+    this.controlesFilaSubject.next({ ...this.controlesFilaSubject.value, ...alteracoes });
+  }
+
+  rastrearChamado(_: number, item: Chamado) {
+    return item.id ?? item;
+  }
+
+  formatarCronometro(item: Chamado, agora: number): string {
+    const inicio = (item.dataInicioAtendimento ?? item.criadoEm)?.toMillis();
+    if (inicio === undefined || !Number.isFinite(inicio)) return "—";
+
+    const fim = item.pausaAtendimentoDesde?.toMillis() ?? agora;
+    const pausado = item.tempoPausadoMs ?? 0;
+    const segundos = Math.floor(Math.max(0, fim - inicio - pausado) / 1000);
+    const horas = Math.floor(segundos / 3600);
+    const minutos = Math.floor(segundos / 60) % 60;
+    return [horas, minutos, segundos % 60].map((parte) => String(parte).padStart(2, "0")).join(":");
+  }
+
   private buildViewModel(
     chamadosState: DataState<Chamado[]>,
     clientesState: DataState<Cliente[]>,
     empresasState: DataState<Empresa[]>,
-    sistemasState: DataState<Sistema[]>
+    sistemasState: DataState<Sistema[]>,
+    controlesFila: ControlesFila
   ): AbertosViewModel {
     const clientes = this.sortClientes(clientesState.data);
     const clientesMap = new Map(
@@ -572,6 +619,17 @@ export class AbertosComponent {
     const abertos = this.sortByDataDesc(
       chamadosState.data.filter((item) => item.status === "aberto")
     ).map((item) => this.buildAbertoItemView(item, clientesMap, empresasMap));
+    const busca = this.normalizarBuscaFila(controlesFila.busca.trim());
+    const chamadosVisiveis = abertos.filter((item) => {
+      if (controlesFila.filtro !== "todos" &&
+          Boolean(item.pausaAtendimentoDesde) !== (controlesFila.filtro === "pausados")) {
+        return false;
+      }
+      return !busca || this.normalizarBuscaFila(
+        [item.principalLabel, item.secondaryLabel, item.motivo, item.telefoneOrigem].join(" ")
+      ).includes(busca);
+    });
+    if (controlesFila.ordem === "antigos") chamadosVisiveis.reverse();
 
     const sistemas = this.sortSistemas(sistemasState.data)
       .filter((item): item is SistemaOptionView => !!item.id)
@@ -588,11 +646,18 @@ export class AbertosComponent {
         sistemasState.status === "loading",
       erro: chamadosState.error || clientesState.error || empresasState.error,
       abertos,
+      chamadosVisiveis,
+      pausados: abertos.filter((item) => !!item.pausaAtendimentoDesde).length,
+      controlesFila,
       clientes,
       empresas,
       sistemas,
       sistemasErro: sistemasState.error
     };
+  }
+
+  private normalizarBuscaFila(texto: string): string {
+    return texto.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
   }
 
   private buildAbertoItemView(

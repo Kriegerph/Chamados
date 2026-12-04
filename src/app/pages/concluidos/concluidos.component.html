@@ -4,7 +4,7 @@
   <article class="card concluidos-list-anchor" #chamadosListTop *ngIf="!vm.carregando">
     <div class="concluidos-header">
       <div class="concluidos-title-row">
-        <h3 class="card-title">Filtros</h3>
+        <h3 class="card-title">Chamados concluídos</h3>
         <div class="concluidos-header-actions">
           <label class="field concluidos-limitador">
             <span class="field-label">Exibir</span>
@@ -12,9 +12,20 @@
               <option *ngFor="let size of pageSizeOptions" [ngValue]="size">{{ size }}</option>
             </select>
           </label>
-          <button class="btn primary" type="button" (click)="cadastroConcluido.abrirModalCriacao()">Registrar concluído</button>
+          <button class="btn primary" type="button" (click)="cadastroConcluido.abrirModalCriacao()">
+            <span aria-hidden="true">+</span>
+            Registrar concluído
+          </button>
         </div>
       </div>
+      <dl class="concluidos-resumo" *ngIf="!vm.erro">
+        <div><dt>Chamados encontrados</dt><dd>{{ vm.totalItems }}</dd></div>
+        <div><dt>Com tempo registrado</dt><dd>{{ vm.totalComTempo }}</dd></div>
+        <div class="concluidos-resumo-tempo">
+          <dt>Tempo total de atendimento</dt>
+          <dd>{{ vm.tempoTotalMinutos === null ? '—' : formatarDuracao(vm.tempoTotalMinutos) }}</dd>
+        </div>
+      </dl>
       <form class="filters-toolbar" (ngSubmit)="aplicarFiltros()">
         <label class="filter-field filter-field--small filter-field--ano" for="filtroAno">
           <span class="field-label">Ano</span>
@@ -147,11 +158,14 @@
     <div class="concluidos-list">
       <div *ngIf="!!vm.erro" class="empty-state">{{ vm.erro }}</div>
       <div *ngIf="!vm.erro && vm.grupos.length === 0" class="empty-state">
-        Nenhum chamado concluído.
+        {{ vm.totalConcluidos ? 'Nenhum chamado corresponde aos filtros aplicados.' : 'Nenhum chamado concluído.' }}
       </div>
 
-      <div *ngFor="let grupo of vm.grupos" class="concluido-group">
-        <h3>{{ grupo.data }}</h3>
+      <section *ngFor="let grupo of vm.grupos" class="concluido-group">
+        <header class="concluido-dia">
+          <h3>{{ formatarDataGrupo(grupo.data) }}</h3>
+          <span>{{ grupo.items.length }} {{ grupo.items.length === 1 ? 'chamado' : 'chamados' }} nesta página</span>
+        </header>
         <div *ngFor="let item of grupo.items" class="concluido-item">
           <div class="item-header">
             <div class="item-client">
@@ -161,44 +175,35 @@
               </div>
             </div>
             <div class="item-badges">
-              <span
-                class="meta-badge badge-tipo"
-                [class.antigo]="item.tipoCadastro === 'antigo'"
-                [class.novo]="item.tipoCadastro !== 'antigo'"
-              >
+              <span class="meta-badge badge-tipo" [class.antigo]="item.tipoCadastro === 'antigo'"
+                [class.novo]="item.tipoCadastro !== 'antigo'">
                 {{ item.tipoCadastro === "antigo" ? "Antigo" : "Novo" }}
               </span>
-              <span class="meta-badge badge-hora">{{ formatIntervaloAtendimento(item) }}</span>
+              <div class="item-duracao">
+                <span class="item-meta-label">Tempo de atendimento</span>
+                <strong>{{ formatTempoAtendimento(item) }}</strong>
+                <span class="badge-hora">{{ formatIntervaloAtendimento(item) }}</span>
+              </div>
             </div>
           </div>
 
-          <div class="item-body">
-            <div class="item-label">Motivo</div>
-            <p class="motivo-texto">{{ item.motivo || "Motivo não informado" }}</p>
-          </div>
-
-          <div class="item-resolucao">
-            <div class="item-label">Descrição da resolução</div>
-            <div class="resolucao-box">
-              <p>{{ item.resolucao || "Sem resolução informada." }}</p>
+          <div class="item-conteudo">
+            <div class="item-body">
+              <div class="item-label">Motivo</div>
+              <p class="motivo-texto">{{ item.motivo || "Motivo não informado" }}</p>
+            </div>
+            <div class="item-resolucao">
+              <div class="item-label">Resolução</div>
+              <div class="resolucao-box">
+                <p>{{ item.resolucao || "Sem resolução informada." }}</p>
+              </div>
             </div>
           </div>
 
           <div class="item-footer">
-            <div class="item-meta">
-              <div class="item-meta-entry">
-                <span class="item-meta-label">Data</span>
-                <span class="item-meta-value">{{ item.data || "-" }}</span>
-              </div>
-              <div class="item-meta-entry">
-                <span class="item-meta-label">Tempo de Atendimento</span>
-                <span class="item-meta-value">{{ formatTempoAtendimento(item) }}</span>
-              </div>
-              <div
-                class="item-meta-entry item-meta-entry-sistema"
-                *ngIf="!!item.sistemaResumo"
-                [attr.title]="item.sistemaTooltip"
-              >
+            <div class="item-meta" *ngIf="!!item.sistemaResumo">
+              <div class="item-meta-entry item-meta-entry-sistema"
+                [attr.title]="item.sistemaTooltip">
                 <span class="item-meta-label">Sistema</span>
                 <span class="item-meta-value">{{ item.sistemaResumo }}</span>
               </div>
@@ -213,7 +218,7 @@
             </div>
           </div>
         </div>
-      </div>
+      </section>
     </div>
 
     <div class="concluidos-pagination-wrap" *ngIf="!vm.erro && vm.totalItems > 0">

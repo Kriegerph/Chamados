@@ -6,105 +6,125 @@
 
   <article class="card abertos-list-card" *ngIf="!somenteCadastroConcluido && !vm.carregando">
     <div class="card-title-row abertos-list-header">
-      <div>
-        <h3 class="card-title">Chamados em aberto</h3>
-        <p class="card-subtitle">
-          Tabela em largura total com ações rápidas, tooltip no motivo e leitura mais estável.
-        </p>
-      </div>
-      <div class="abertos-header-actions">
-        <span class="status-chip neutral">
-          {{ vm.abertos.length }} ativo{{ vm.abertos.length === 1 ? '' : 's' }}
-        </span>
-        <button class="btn primary abertos-create-trigger" type="button" (click)="abrirModalCriacao()">
-          <span aria-hidden="true">+</span>
-          <span>Novo chamado</span>
+      <h3 class="card-title">Chamados em aberto</h3>
+      <button class="btn primary abertos-create-trigger" type="button" (click)="abrirModalCriacao()">
+        <span aria-hidden="true">+</span>
+        Novo chamado
+      </button>
+    </div>
+
+    <div class="empty-state" *ngIf="!!vm.erro" role="alert">{{ vm.erro }}</div>
+
+    <ng-container *ngIf="!vm.erro">
+      <div class="fila-filtros" role="group" aria-label="Filtrar por andamento">
+        <button
+          *ngFor="let filtro of filtrosFila"
+          class="fila-filtro"
+          type="button"
+          [attr.aria-pressed]="vm.controlesFila.filtro === filtro.valor"
+          (click)="atualizarControlesFila({ filtro: filtro.valor })"
+        >
+          {{ filtro.rotulo }}
+          <strong>
+            {{ filtro.valor === 'todos' ? vm.abertos.length
+              : filtro.valor === 'pausados' ? vm.pausados : vm.abertos.length - vm.pausados }}
+          </strong>
         </button>
       </div>
-    </div>
 
-    <div class="empty-state" *ngIf="!!vm.erro">{{ vm.erro }}</div>
+      <div class="fila-controles" *ngIf="vm.abertos.length">
+        <label>
+          <span>Buscar chamado</span>
+          <input
+            type="search"
+            placeholder="Empresa, funcionário ou motivo"
+            [ngModel]="vm.controlesFila.busca"
+            (ngModelChange)="atualizarControlesFila({ busca: $event })"
+          />
+        </label>
+        <label>
+          <span>Ordenar por data</span>
+          <select
+            [ngModel]="vm.controlesFila.ordem"
+            (ngModelChange)="atualizarControlesFila({ ordem: $event })"
+          >
+            <option value="recentes">Mais recentes primeiro</option>
+            <option value="antigos">Mais antigos primeiro</option>
+          </select>
+        </label>
+      </div>
 
-    <div class="abertos-list-empty empty-state" *ngIf="!vm.erro && vm.abertos.length === 0">
-      Nenhum chamado em aberto no momento. Assim que um novo atendimento for registrado, ele aparece
-      aqui.
-    </div>
+      <div class="abertos-list-empty empty-state" *ngIf="!vm.abertos.length">
+        Nenhum chamado em aberto no momento.
+      </div>
+      <div class="abertos-list-empty empty-state" *ngIf="vm.abertos.length && !vm.chamadosVisiveis.length">
+        <span>Nenhum chamado corresponde à busca ou ao filtro.</span>
+        <button class="btn secondary" type="button" (click)="atualizarControlesFila({ filtro: 'todos', busca: '' })">
+          Limpar busca e filtro
+        </button>
+      </div>
 
-    <div class="table-wrap abertos-table-wrap" *ngIf="!vm.erro && vm.abertos.length > 0">
-      <table class="table abertos-table">
-        <colgroup>
-          <col class="col-data" />
-          <col class="col-cliente" />
-          <col class="col-motivo" />
-          <col class="col-acoes" />
-        </colgroup>
-        <thead>
-          <tr>
-            <th class="col-data">Data</th>
-            <th class="col-cliente">Empresa / Funcionário</th>
-            <th class="col-motivo">Motivo</th>
-            <th class="col-acoes">Ações</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr *ngFor="let item of vm.abertos">
-            <td class="col-data">{{ item.data }}</td>
-            <td class="col-cliente">
-              <div class="chamado-principal" [attr.title]="item.principalLabel || null">
-                {{ item.principalLabel }}
-              </div>
-              <div
-                class="chamado-secundario"
-                *ngIf="!!item.secondaryLabel"
-                [attr.title]="item.secondaryLabel || null"
-              >
-                {{ item.secondaryLabel }}
-              </div>
-            </td>
-            <td class="col-motivo">
-              <div class="motivo-texto" [attr.title]="item.motivo || null">
-                {{ item.motivo || '-' }}
-              </div>
-            </td>
-            <td class="col-acoes">
-              <div class="btn-group action-buttons">
-                <button
-                  class="btn abertos-action-btn abertos-action-btn-neutral abertos-action-btn-pausa"
-                  [class.abertos-pausa-ativa]="!!item.pausaAtendimentoDesde"
-                  type="button"
-                  [disabled]="!item.id || alterandoPausa.has(item.id)"
-                  [attr.title]="item.pausaAtendimentoDesde ? 'Tempo pausado. Retomar a contagem.' : 'Pausar a contagem do tempo'"
-                  (click)="alternarPausaAtendimento(item)"
-                >
-                  {{ item.pausaAtendimentoDesde ? 'Retomar' : 'Pausar' }}
-                </button>
-                <button
-                  class="btn abertos-action-btn abertos-action-btn-neutral"
-                  type="button"
-                  (click)="abrirModalEditar(item)"
-                >
-                  Editar
-                </button>
-                <button
-                  class="btn abertos-action-btn abertos-action-btn-danger"
-                  type="button"
-                  (click)="excluirChamado(item)"
-                >
-                  Excluir
-                </button>
-                <button
-                  class="btn primary abertos-action-btn"
-                  type="button"
-                  (click)="abrirModalFinalizar(item)"
-                >
-                  Finalizar
-                </button>
-              </div>
-            </td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
+      <ul class="fila-chamados" aria-label="Chamados em aberto" *ngIf="vm.chamadosVisiveis.length">
+        @let agora = agora$ | async;
+        <li
+          class="fila-chamado"
+          *ngFor="let item of vm.chamadosVisiveis; trackBy: rastrearChamado"
+          [class.fila-chamado-pausado]="!!item.pausaAtendimentoDesde"
+        >
+          <div class="fila-detalhes">
+            <div class="fila-metadados">
+              <time *ngIf="item.data" [attr.datetime]="item.data">{{ item.data | date:'dd/MM/yyyy' }}</time>
+              <span class="fila-origem">{{ item.origem === 'whatsapp' ? 'WhatsApp' : 'Manual' }}</span>
+            </div>
+            <h4>{{ item.principalLabel }}</h4>
+            <p class="fila-funcionario" *ngIf="item.secondaryLabel">{{ item.secondaryLabel }}</p>
+            <p class="fila-motivo">{{ item.motivo || 'Motivo não informado' }}</p>
+          </div>
+
+          <div class="fila-cronometro">
+            <span class="fila-status">{{ item.pausaAtendimentoDesde ? 'Pausado' : 'Em atendimento' }}</span>
+            <strong role="timer" aria-label="Tempo de atendimento">
+              {{ agora === null ? '—' : formatarCronometro(item, agora) }}
+            </strong>
+            <span class="fila-tempo-label">Tempo ativo</span>
+          </div>
+
+          <div class="action-buttons">
+            <button
+              class="btn abertos-action-btn abertos-action-btn-neutral"
+              [class.abertos-pausa-ativa]="!!item.pausaAtendimentoDesde"
+              type="button"
+              [disabled]="!item.id || alterandoPausa.has(item.id)"
+              [attr.title]="item.pausaAtendimentoDesde ? 'Tempo pausado. Retomar a contagem.' : 'Pausar a contagem do tempo'"
+              (click)="alternarPausaAtendimento(item)"
+            >
+              {{ item.pausaAtendimentoDesde ? 'Retomar' : 'Pausar' }}
+            </button>
+            <button
+              class="btn abertos-action-btn abertos-action-btn-neutral"
+              type="button"
+              (click)="abrirModalEditar(item)"
+            >
+              Editar
+            </button>
+            <button
+              class="btn abertos-action-btn abertos-action-btn-danger"
+              type="button"
+              (click)="excluirChamado(item)"
+            >
+              Excluir
+            </button>
+            <button
+              class="btn primary abertos-action-btn"
+              type="button"
+              (click)="abrirModalFinalizar(item)"
+            >
+              Finalizar
+            </button>
+          </div>
+        </li>
+      </ul>
+    </ng-container>
   </article>
 
   <div class="modal" *ngIf="criandoChamado" (click)="fecharModalCriacao()">

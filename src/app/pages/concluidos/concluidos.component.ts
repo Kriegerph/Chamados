@@ -90,6 +90,8 @@ type ConcluidosViewModel = {
   grupos: GrupoConcluidos[];
   totalConcluidos: number;
   totalItems: number;
+  totalComTempo: number;
+  tempoTotalMinutos: number | null;
   totalPages: number;
   currentPage: number;
   pageSize: number;
@@ -321,8 +323,11 @@ export class ConcluidosComponent {
   }
 
   formatTempoAtendimento(item: Chamado): string {
-    const minutos = item.tempoAtendimentoMinutos;
-    if (typeof minutos !== "number" || Number.isNaN(minutos)) {
+    return this.formatarDuracao(this.getTempoAtendimentoMinutos(item));
+  }
+
+  formatarDuracao(minutos: number | null): string {
+    if (minutos === null) {
       return "Tempo não registrado";
     }
 
@@ -527,6 +532,14 @@ export class ConcluidosComponent {
     const clientesFiltro = this.buildClientesFiltro(concluidos, empresasMap);
     const filtrados = this.filtrarConcluidos(concluidos, filtros, empresasFiltro, clientesFiltro);
     const totalItems = filtrados.length;
+    let totalComTempo = 0;
+    let tempoTotalMinutos = 0;
+    for (const chamado of filtrados) {
+      const minutos = this.getTempoAtendimentoMinutos(chamado);
+      if (minutos === null) continue;
+      totalComTempo++;
+      tempoTotalMinutos += minutos;
+    }
     const totalPages = totalItems > 0 ? Math.ceil(totalItems / pageSize) : 0;
     const paginaAtual = totalPages > 0 ? Math.min(Math.max(currentPage, 1), totalPages) : 1;
     const start = totalItems > 0 ? (paginaAtual - 1) * pageSize : 0;
@@ -549,6 +562,8 @@ export class ConcluidosComponent {
       grupos,
       totalConcluidos: concluidos.length,
       totalItems,
+      totalComTempo,
+      tempoTotalMinutos: totalComTempo > 0 ? tempoTotalMinutos : null,
       totalPages,
       currentPage: paginaAtual,
       pageSize,
@@ -785,6 +800,10 @@ export class ConcluidosComponent {
   ): ClienteFiltroOption | null {
     if (!valor) return null;
     return grupos.flatMap((grupo) => grupo.items).find((item) => item.valor === valor) ?? null;
+  }
+
+  formatarDataGrupo(data: string): string {
+    return data.replace(/^(\d{4})-(\d{2})-(\d{2})$/, "$3/$2/$1");
   }
 
   private agruparPorData(items: ConcluidoItemView[]): GrupoConcluidos[] {
