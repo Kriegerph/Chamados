@@ -12,6 +12,7 @@ import { EmpresasService } from "../../services/empresas.service";
 import { SistemasService } from "../../services/sistemas.service";
 import { ToastService } from "../../services/toast.service";
 import { getSistemasSecundarios } from "../../utils/sistemas-secundarios.util";
+import type { ColunaRelatorio, PlanilhaRelatorio } from "./relatorios-excel";
 
 type StatusFiltroRelatorio = StatusChamado | "ambos";
 type TempoFiltroRelatorio = "todos" | "com-tempo" | "sem-tempo";
@@ -30,25 +31,17 @@ type RelatoriosFiltros = {
   sistemaSecundarioId: string;
 };
 
-type RelatorioColumn = {
-  key: string;
-  label: string;
-  align?: "left" | "right";
-  width?: number;
-};
+type RelatorioColumn = ColunaRelatorio;
 
 type RelatorioRow = Record<string, string | number>;
 
-type RelatorioDataset = {
-  sheetName: string;
-  columns: RelatorioColumn[];
-  rows: RelatorioRow[];
-};
+type RelatorioDataset = PlanilhaRelatorio;
 
 type TipoRelatorioOption = {
   valor: TipoRelatorio;
   titulo: string;
   descricao: string;
+  icone: string;
 };
 
 type RelatoriosViewModel = {
@@ -61,6 +54,7 @@ type RelatoriosViewModel = {
   totalEmpresasFiltradas: number;
   totalChamadosComTempo: number;
   tempoTotalLabel: string;
+  tempoTotalMinutos: number | null;
   mensagemResultado: string | null;
 };
 
@@ -88,16 +82,19 @@ export class RelatoriosComponent {
   readonly tipoRelatorioOptions: TipoRelatorioOption[] = [
     {
       valor: "detalhado-chamados",
+      icone: "M6 3h8l4 4v14H6z M14 3v5h4 M9 12h6 M9 16h6",
       titulo: "Relat\u00f3rio detalhado de chamados",
       descricao: "Exporta um chamado por linha com empresa, sistemas, motivo, resolu\u00e7\u00e3o e tempo de atendimento."
     },
     {
       valor: "tempo-por-empresa",
+      icone: "M12 7v5l3 2 M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z",
       titulo: "Relat\u00f3rio de tempo por empresa",
       descricao: "Agrupa chamados por empresa com totais de chamados, tempo total e tempo m\u00e9dio."
     },
     {
       valor: "ranking-empresas",
+      icone: "M3 21h18 M5 21V13h4v8 M10 21V5h4v16 M15 21V9h4v12",
       titulo: "Ranking de empresas por chamados",
       descricao: "Ordena as empresas do maior para o menor volume de chamados no per\u00edodo filtrado."
     }
@@ -191,20 +188,19 @@ export class RelatoriosComponent {
       return;
     }
 
+    const titulo = this.getTipoRelatorioTitulo();
+    const tipo = this.tipoRelatorio;
+    const nomeArquivo = this.buildFileName();
     try {
-      const XLSX = await import("xlsx");
-      const workbook = XLSX.utils.book_new();
-      const header = vm.dataset.columns.map((column) => column.label);
-      const body = vm.dataset.rows.map((row) =>
-        vm.dataset.columns.map((column) => row[column.key] ?? "")
-      );
-      const worksheet = XLSX.utils.aoa_to_sheet([header, ...body]);
-      worksheet["!cols"] = vm.dataset.columns.map((column) => ({
-        wch: this.getColumnWidth(column, vm.dataset.rows)
-      }));
-
-      XLSX.utils.book_append_sheet(workbook, worksheet, vm.dataset.sheetName);
-      XLSX.writeFile(workbook, this.buildFileName());
+      const { exportarPlanilhaRelatorio } = await import("./relatorios-excel");
+      await exportarPlanilhaRelatorio(vm.dataset, {
+        titulo,
+        tipo,
+        nomeArquivo,
+        totalChamados: vm.totalChamadosFiltrados,
+        totalEmpresas: vm.totalEmpresasFiltradas,
+        tempoTotalMinutos: vm.tempoTotalMinutos
+      });
       this.toast.show("Relat\u00f3rio exportado com sucesso.", "success");
     } catch (err: any) {
       this.toast.show(`Erro ao exportar: ${err.message || err}`, "error");
@@ -283,6 +279,12 @@ export class RelatoriosComponent {
     const temposRegistrados = filtrados.filter((item) =>
       this.hasTempoAtendimento(item.tempoAtendimentoMinutos)
     );
+    const tempoTotalMinutos = temposRegistrados.length > 0
+      ? temposRegistrados.reduce(
+          (total, item) => total + this.getTempoAtendimentoMinutos(item.tempoAtendimentoMinutos),
+          0
+        )
+      : null;
 
     return {
       carregando:
@@ -297,12 +299,8 @@ export class RelatoriosComponent {
       totalChamadosFiltrados: filtrados.length,
       totalEmpresasFiltradas: empresasNosResultados.size,
       totalChamadosComTempo: temposRegistrados.length,
-      tempoTotalLabel: temposRegistrados.length > 0
-        ? this.formatTempoMinutos(temposRegistrados.reduce(
-            (total, item) => total + this.getTempoAtendimentoMinutos(item.tempoAtendimentoMinutos),
-            0
-          ))
-        : "Sem tempo registrado",
+      tempoTotalMinutos,
+      tempoTotalLabel: this.formatTempoMinutos(tempoTotalMinutos, "Sem tempo registrado"),
       mensagemResultado:
         mensagemResultado ||
         (dataset.rows.length === 0 ? "Nenhum dado corresponde aos filtros selecionados." : null)
@@ -395,7 +393,7 @@ export class RelatoriosComponent {
         { key: "sistemasSecundarios", label: "Sistemas secundários" },
         { key: "motivo", label: "Motivo" },
         { key: "resolucao", label: "Descri\u00e7\u00e3o / resolu\u00e7\u00e3o" },
-        { key: "tempoAtendimento", label: "Tempo total" },
+        { key: "tempoAtendimento", label: "Tempo total", align: "right" },
         { key: "dataHoraInicio", label: "Data/Hora in\u00edcio", width: 18 },
         { key: "dataHoraFim", label: "Data/Hora fim", width: 18 }
       ],
@@ -644,16 +642,6 @@ export class RelatoriosComponent {
 
   private normalizarTexto(value: string): string {
     return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
-  }
-
-  private getColumnWidth(column: RelatorioColumn, rows: RelatorioRow[]): number {
-    const maxRowLength = rows.reduce((maxLength, row) => {
-      const value = String(row[column.key] ?? "");
-      return Math.max(maxLength, value.length);
-    }, column.label.length);
-
-    const minWidth = column.width ?? 14;
-    return Math.min(Math.max(maxRowLength + 2, minWidth), 42);
   }
 
   private getSistemaNome(sistemaId: unknown, sistemasMap: Map<string, string>): string {

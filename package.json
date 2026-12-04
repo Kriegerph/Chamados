@@ -34,10 +34,10 @@
     "@ckeditor/ckeditor5-angular": "^11.1.0",
     "chart.js": "^4.5.1",
     "ckeditor5": "^48.0.0",
+    "exceljs": "4.4.0",
     "firebase": "^10.12.2",
     "rxjs": "~7.8.0",
-    "tslib": "^2.3.0",
-    "xlsx": "^0.18.5"
+    "tslib": "^2.3.0"
   },
   "devDependencies": {
     "@angular/build": "^21.1.4",

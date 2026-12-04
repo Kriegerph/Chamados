@@ -158,11 +158,28 @@
   gap: 12px;
 }
 
+[data-relatorio="detalhado-chamados"] {
+  --relatorio-cor: #1e40af;
+  --relatorio-fundo: #eff6ff;
+}
+
+[data-relatorio="tempo-por-empresa"] {
+  --relatorio-cor: #11645d;
+  --relatorio-fundo: #eaf8f5;
+}
+
+[data-relatorio="ranking-empresas"] {
+  --relatorio-cor: #805017;
+  --relatorio-fundo: #fff5e4;
+}
+
 .tipo-card {
   position: relative;
   display: grid;
   gap: 4px;
-  padding: 14px 14px 14px 42px;
+  grid-template-columns: 36px minmax(0, 1fr);
+  column-gap: 10px;
+  padding: 12px 38px 12px 12px;
   border: 1px solid #dbe3ee;
   border-radius: 13px;
   background: #ffffff;
@@ -184,11 +201,27 @@
 
 .tipo-card input {
   position: absolute;
-  left: 14px;
+  right: 14px;
   top: 16px;
   width: 16px;
   height: 16px;
   margin: 0;
+  accent-color: var(--relatorio-cor);
+}
+
+.tipo-card-icone {
+  grid-row: span 2;
+  width: 36px;
+  height: 36px;
+  padding: 7px;
+  border-radius: 10px;
+  background: var(--relatorio-fundo);
+  color: var(--relatorio-cor);
+}
+
+.tipo-card:focus-within {
+  outline: 2px solid var(--relatorio-cor);
+  outline-offset: 2px;
 }
 
 .tipo-card-title {
@@ -314,7 +347,12 @@
 }
 
 .tipo-card.active {
-  background: #eef5ff;
+  border-color: var(--relatorio-cor);
+  background: var(--relatorio-fundo);
+}
+
+.tipo-card.active .tipo-card-title {
+  color: var(--relatorio-cor);
 }
 
 .stat-mini {
@@ -323,6 +361,96 @@
 
 .relatorios-table tbody tr:hover td {
   background: #f8fbff;
+}
+
+.relatorios-layout .stat-mini-tempo,
+.relatorios-previa-total {
+  background: var(--relatorio-fundo);
+  color: var(--relatorio-cor);
+}
+
+.stat-mini-tempo strong {
+  color: var(--relatorio-cor);
+}
+
+.relatorios-layout .stat-mini strong,
+.relatorios-table th.align-right,
+.relatorios-table td.align-right,
+.relatorios-previa-total-valor {
+  font-variant-numeric: tabular-nums;
+}
+
+.page-section > .relatorios-previa {
+  overflow: hidden;
+  padding: 0;
+}
+
+.relatorios-previa-cabecalho {
+  margin: 0;
+  padding: 18px 22px;
+  background: var(--relatorio-cor);
+  color: #fff;
+}
+
+.relatorios-previa-cabecalho .card-title,
+.relatorios-previa-cabecalho .card-subtitle {
+  color: inherit;
+}
+
+.relatorios-previa-label {
+  display: block;
+  margin-bottom: 5px;
+  font-size: 12px;
+}
+
+.relatorios-previa .table-wrap {
+  max-width: 100%;
+  overflow-x: auto;
+  border-radius: 0;
+}
+
+.relatorios-table thead th {
+  background: var(--relatorio-fundo);
+  color: var(--relatorio-cor);
+}
+
+.relatorios-table tbody tr:nth-child(even) td {
+  background: #f4f7fb;
+}
+
+.relatorios-table tbody tr.relatorios-resultado-destaque td {
+  background: var(--relatorio-fundo);
+  color: var(--relatorio-cor);
+  font-weight: 700;
+}
+
+.relatorios-previa > .empty-state {
+  margin: 16px;
+}
+
+.relatorios-previa-total {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  padding: 16px 22px;
+}
+
+.relatorios-previa-total span {
+  display: block;
+  font-size: 12px;
+  margin-top: 3px;
+}
+
+.relatorios-previa-total-valor {
+  font-size: 20px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tipo-card {
+    transition: none;
+  }
 }
 
 @media (max-width: 780px) {

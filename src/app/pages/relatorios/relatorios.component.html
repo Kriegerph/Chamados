@@ -1,4 +1,4 @@
-<section class="page-section" *ngIf="vm$ | async as vm">
+<section class="page-section" [attr.data-relatorio]="tipoRelatorio" *ngIf="vm$ | async as vm">
   <div class="relatorios-layout relatorios-layout-loading" *ngIf="vm.carregando">
     <div class="skeleton" style="min-height: 560px;"></div>
     <div class="relatorios-side-column">
@@ -150,6 +150,7 @@
             class="tipo-card"
             *ngFor="let item of tipoRelatorioOptions; trackBy: trackByTipoRelatorio"
             [class.active]="tipoRelatorio === item.valor"
+            [attr.data-relatorio]="item.valor"
           >
             <input
               type="radio"
@@ -158,6 +159,10 @@
               [(ngModel)]="tipoRelatorio"
               (ngModelChange)="onTipoRelatorioChange()"
             />
+            <svg class="tipo-card-icone" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+              stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path [attr.d]="item.icone" />
+            </svg>
             <span class="tipo-card-title">{{ item.titulo }}</span>
             <span class="tipo-card-description">{{ item.descricao }}</span>
           </label>
@@ -185,7 +190,7 @@
             <span class="stat-mini-label">Chamados com tempo</span>
             <strong>{{ vm.totalChamadosComTempo }}</strong>
           </div>
-          <div class="stat-mini">
+          <div class="stat-mini stat-mini-tempo">
             <span class="stat-mini-label">Tempo total</span>
             <strong>{{ vm.tempoTotalLabel }}</strong>
           </div>
@@ -214,10 +219,11 @@
     </div>
   </div>
 
-  <article class="card" *ngIf="!vm.carregando && !vm.erro">
-    <div class="card-title-row">
+  <article class="card relatorios-previa" *ngIf="!vm.carregando && !vm.erro">
+    <div class="card-title-row relatorios-previa-cabecalho">
       <div>
-        <h3 class="card-title">Prévia do relatório</h3>
+        <span class="relatorios-previa-label">Prévia do relatório</span>
+        <h3 class="card-title">{{ getTipoRelatorioTitulo() }}</h3>
         <p class="card-subtitle">
           Exibindo {{ getPreviewRows(vm.dataset.rows).length }} de {{ vm.dataset.rows.length }} linhas.
         </p>
@@ -244,7 +250,8 @@
           <tr *ngIf="vm.dataset.rows.length === 0">
             <td [attr.colspan]="vm.dataset.columns.length">Nenhum dado corresponde aos filtros selecionados.</td>
           </tr>
-          <tr *ngFor="let row of getPreviewRows(vm.dataset.rows)">
+          <tr *ngFor="let row of getPreviewRows(vm.dataset.rows); let posicao = index"
+            [class.relatorios-resultado-destaque]="tipoRelatorio === 'ranking-empresas' && posicao < 3">
             <td
               *ngFor="let column of vm.dataset.columns; trackBy: trackByColumn"
               [class.align-right]="column.align === 'right'"
@@ -254,6 +261,13 @@
           </tr>
         </tbody>
       </table>
+    </div>
+    <div class="relatorios-previa-total" *ngIf="tipoRelatorio === 'detalhado-chamados' && !vm.mensagemResultado">
+      <div>
+        <strong>Total de horas de atendimento</strong>
+        <span>Todos os chamados filtrados</span>
+      </div>
+      <strong class="relatorios-previa-total-valor">{{ vm.tempoTotalLabel }}</strong>
     </div>
   </article>
 </section>
