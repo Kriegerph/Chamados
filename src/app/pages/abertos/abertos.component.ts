@@ -4,7 +4,7 @@ import { FormsModule } from "@angular/forms";
 import { Router } from "@angular/router";
 import { Timestamp } from "firebase/firestore";
 import { BehaviorSubject, combineLatest, defer, map, Observable, startWith, timer } from "rxjs";
-import { Chamado, OrigemChamado } from "../../models/chamado.model";
+import { Chamado, OrigemChamado, PausaGeralChamados } from "../../models/chamado.model";
 import { Cliente } from "../../models/cliente.model";
 import { DataState } from "../../models/data-state.model";
 import { Empresa, Funcionario } from "../../models/empresa.model";
@@ -14,6 +14,7 @@ import { ClientesService } from "../../services/clientes.service";
 import { EmpresasService } from "../../services/empresas.service";
 import { SistemasService } from "../../services/sistemas.service";
 import { ToastService } from "../../services/toast.service";
+import { tempoAtivoChamadoMs } from "../../utils/tempo-chamado.util";
 
 type AbertoItemView = Chamado & {
   principalLabel: string;
@@ -35,6 +36,7 @@ type AbertosViewModel = {
   abertos: AbertoItemView[];
   chamadosVisiveis: AbertoItemView[];
   pausados: number;
+  pausaGeral: PausaGeralChamados;
   controlesFila: ControlesFila;
   clientes: Cliente[];
   empresas: Empresa[];
@@ -105,6 +107,7 @@ export class AbertosComponent {
   editCarregandoFuncionarios = false;
 
   readonly alterandoPausa = new Set<string>();
+  alterandoPausaGeral = false;
   readonly agora$ = defer(() => timer(1000, 1000).pipe(
     map(() => Date.now()),
     startWith(Date.now())
@@ -137,10 +140,11 @@ export class AbertosComponent {
       this.clientesService.clientesState$,
       this.empresasService.empresasState$,
       this.sistemasService.sistemasState$,
-      this.controlesFilaSubject
+      this.controlesFilaSubject,
+      this.chamadosService.pausaGeral$
     ]).pipe(
-      map(([chamadosState, clientesState, empresasState, sistemasState, controlesFila]) =>
-        this.buildViewModel(chamadosState, clientesState, empresasState, sistemasState, controlesFila)
+      map(([chamadosState, clientesState, empresasState, sistemasState, controlesFila, pausaGeralState]) =>
+        this.buildViewModel(chamadosState, clientesState, empresasState, sistemasState, controlesFila, pausaGeralState)
       )
     );
   }
@@ -569,6 +573,21 @@ export class AbertosComponent {
     }
   }
 
+  async alternarPausaGeral(pausar: boolean) {
+    if (this.alterandoPausaGeral) return;
+    this.alterandoPausaGeral = true;
+    try {
+      await this.chamadosService.alterarPausaGeral(pausar);
+      this.toast.show(pausar ? "Pausa geral ativada." : "Pausa geral encerrada.", "success");
+    } catch (error) {
+      const mensagem = error instanceof Error ? error.message : "Tente novamente.";
+      this.toast.show(`Não foi possível alterar a pausa geral. ${mensagem}`, "error");
+    } finally {
+      this.alterandoPausaGeral = false;
+      this.cdr.markForCheck();
+    }
+  }
+
   async excluirChamado(item: Chamado) {
     if (!item.id) return;
     const ok = window.confirm("Tem certeza que deseja excluir este chamado?");
@@ -589,13 +608,11 @@ export class AbertosComponent {
     return item.id ?? item;
   }
 
-  formatarCronometro(item: Chamado, agora: number): string {
+  formatarCronometro(item: Chamado, agora: number, pausaGeral: PausaGeralChamados): string {
     const inicio = (item.dataInicioAtendimento ?? item.criadoEm)?.toMillis();
     if (inicio === undefined || !Number.isFinite(inicio)) return "—";
 
-    const fim = item.pausaAtendimentoDesde?.toMillis() ?? agora;
-    const pausado = item.tempoPausadoMs ?? 0;
-    const segundos = Math.floor(Math.max(0, fim - inicio - pausado) / 1000);
+    const segundos = Math.floor(tempoAtivoChamadoMs(item, inicio, pausaGeral, agora) / 1000);
     const horas = Math.floor(segundos / 3600);
     const minutos = Math.floor(segundos / 60) % 60;
     return [horas, minutos, segundos % 60].map((parte) => String(parte).padStart(2, "0")).join(":");
@@ -606,7 +623,8 @@ export class AbertosComponent {
     clientesState: DataState<Cliente[]>,
     empresasState: DataState<Empresa[]>,
     sistemasState: DataState<Sistema[]>,
-    controlesFila: ControlesFila
+    controlesFila: ControlesFila,
+    pausaGeralState: DataState<PausaGeralChamados>
   ): AbertosViewModel {
     const clientes = this.sortClientes(clientesState.data);
     const clientesMap = new Map(
@@ -620,9 +638,11 @@ export class AbertosComponent {
       chamadosState.data.filter((item) => item.status === "aberto")
     ).map((item) => this.buildAbertoItemView(item, clientesMap, empresasMap));
     const busca = this.normalizarBuscaFila(controlesFila.busca.trim());
+    const pausaGeral = pausaGeralState.data;
+    const estaPausado = (item: Chamado) => Boolean(pausaGeral.iniciadaEm || item.pausaAtendimentoDesde);
     const chamadosVisiveis = abertos.filter((item) => {
       if (controlesFila.filtro !== "todos" &&
-          Boolean(item.pausaAtendimentoDesde) !== (controlesFila.filtro === "pausados")) {
+          estaPausado(item) !== (controlesFila.filtro === "pausados")) {
         return false;
       }
       return !busca || this.normalizarBuscaFila(
@@ -643,11 +663,14 @@ export class AbertosComponent {
         chamadosState.status === "loading" ||
         clientesState.status === "loading" ||
         empresasState.status === "loading" ||
-        sistemasState.status === "loading",
-      erro: chamadosState.error || clientesState.error || empresasState.error,
+        sistemasState.status === "loading" ||
+        (!this.somenteCadastroConcluido && pausaGeralState.status === "loading"),
+      erro: chamadosState.error || clientesState.error || empresasState.error ||
+        (this.somenteCadastroConcluido ? null : pausaGeralState.error),
       abertos,
       chamadosVisiveis,
-      pausados: abertos.filter((item) => !!item.pausaAtendimentoDesde).length,
+      pausados: abertos.filter(estaPausado).length,
+      pausaGeral,
       controlesFila,
       clientes,
       empresas,

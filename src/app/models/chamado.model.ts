@@ -4,6 +4,12 @@ export type StatusChamado = "aberto" | "concluido";
 export type TipoCadastro = "novo" | "antigo";
 export type OrigemChamado = "manual" | "whatsapp";
 
+export interface PausaGeralChamados {
+  iniciadaEm: Timestamp | null;
+  acumuladoMs: number;
+  retomadaEm?: Timestamp | null;
+}
+
 export interface Chamado {
   id?: string;
   motivo: string;
@@ -28,6 +34,8 @@ export interface Chamado {
   dataFimAtendimento?: Timestamp | null;
   pausaAtendimentoDesde?: Timestamp | null;
   tempoPausadoMs?: number;
+  pausaGeralNaAberturaMs?: number;
+  pausaGeralNaPausaIndividualMs?: number;
   tempoAtendimento?: number | null;
   tempoAtendimentoMinutos?: number | null;
   tipoCadastro: TipoCadastro;

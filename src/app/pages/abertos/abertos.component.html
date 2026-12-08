@@ -7,15 +7,29 @@
   <article class="card abertos-list-card" *ngIf="!somenteCadastroConcluido && !vm.carregando">
     <div class="card-title-row abertos-list-header">
       <h3 class="card-title">Chamados em aberto</h3>
-      <button class="btn primary abertos-create-trigger" type="button" (click)="abrirModalCriacao()">
-        <span aria-hidden="true">+</span>
-        Novo chamado
-      </button>
+      <div class="abertos-header-actions">
+        <button
+          class="btn secondary abertos-pausa-geral"
+          [class.abertos-pausa-geral-ativa]="!!vm.pausaGeral.iniciadaEm"
+          [disabled]="alterandoPausaGeral || !!vm.erro"
+          type="button"
+          (click)="alternarPausaGeral(!vm.pausaGeral.iniciadaEm)"
+        >
+          {{ vm.pausaGeral.iniciadaEm ? 'Retomar todos' : 'Pausar todos' }}
+        </button>
+        <button class="btn primary abertos-create-trigger" type="button" (click)="abrirModalCriacao()">
+          <span aria-hidden="true">+</span>
+          Novo chamado
+        </button>
+      </div>
     </div>
 
     <div class="empty-state" *ngIf="!!vm.erro" role="alert">{{ vm.erro }}</div>
 
     <ng-container *ngIf="!vm.erro">
+      <p class="fila-pausa-geral-aviso" role="status" *ngIf="vm.pausaGeral.iniciadaEm">
+        <strong>Pausa geral ativa.</strong> Novos chamados chegam pausados. Ao retomar a fila, as pausas individuais continuam valendo.
+      </p>
       <div class="fila-filtros" role="group" aria-label="Filtrar por andamento">
         <button
           *ngFor="let filtro of filtrosFila"
@@ -69,7 +83,7 @@
         <li
           class="fila-chamado"
           *ngFor="let item of vm.chamadosVisiveis; trackBy: rastrearChamado"
-          [class.fila-chamado-pausado]="!!item.pausaAtendimentoDesde"
+          [class.fila-chamado-pausado]="!!(item.pausaAtendimentoDesde || vm.pausaGeral.iniciadaEm)"
         >
           <div class="fila-detalhes">
             <div class="fila-metadados">
@@ -82,9 +96,11 @@
           </div>
 
           <div class="fila-cronometro">
-            <span class="fila-status">{{ item.pausaAtendimentoDesde ? 'Pausado' : 'Em atendimento' }}</span>
+            <span class="fila-status">
+              {{ item.pausaAtendimentoDesde ? 'Pausado' : vm.pausaGeral.iniciadaEm ? 'Pausa geral' : 'Em atendimento' }}
+            </span>
             <strong role="timer" aria-label="Tempo de atendimento">
-              {{ agora === null ? '—' : formatarCronometro(item, agora) }}
+              {{ agora === null ? '—' : formatarCronometro(item, agora, vm.pausaGeral) }}
             </strong>
             <span class="fila-tempo-label">Tempo ativo</span>
           </div>
@@ -94,8 +110,8 @@
               class="btn abertos-action-btn abertos-action-btn-neutral"
               [class.abertos-pausa-ativa]="!!item.pausaAtendimentoDesde"
               type="button"
-              [disabled]="!item.id || alterandoPausa.has(item.id)"
-              [attr.title]="item.pausaAtendimentoDesde ? 'Tempo pausado. Retomar a contagem.' : 'Pausar a contagem do tempo'"
+              [disabled]="!item.id || alterandoPausa.has(item.id) || alterandoPausaGeral || !!vm.pausaGeral.iniciadaEm"
+              [attr.title]="vm.pausaGeral.iniciadaEm ? 'Retome a fila para alterar a pausa individual.' : item.pausaAtendimentoDesde ? 'Retomar a contagem' : 'Pausar a contagem do tempo'"
               (click)="alternarPausaAtendimento(item)"
             >
               {{ item.pausaAtendimentoDesde ? 'Retomar' : 'Pausar' }}

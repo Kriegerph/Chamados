@@ -33,6 +33,32 @@
   border-radius: 12px;
 }
 
+.abertos-header-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.abertos-pausa-geral {
+  min-height: 42px;
+  border-radius: 12px;
+}
+
+.abertos-pausa-geral-ativa,
+.fila-pausa-geral-aviso {
+  background: #fff3df;
+  border: 1px solid #e6bd84;
+  color: var(--fila-pausa);
+}
+
+.fila-pausa-geral-aviso {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  font-size: 13px;
+}
+
 .fila-filtros {
   display: flex;
   flex-wrap: wrap;
@@ -274,6 +300,10 @@
 @media (max-width: 680px) {
   .abertos-list-header {
     align-items: stretch;
+  }
+
+  .abertos-header-actions > .btn {
+    flex: 1 1 auto;
   }
 
   .fila-controles {

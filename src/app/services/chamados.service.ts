@@ -16,7 +16,8 @@ import { BehaviorSubject, map } from "rxjs";
 import { DataState } from "../models/data-state.model";
 import { AuthService, AuthState } from "./auth.service";
 import { FirebaseService } from "./firebase.service";
-import { Chamado } from "../models/chamado.model";
+import { Chamado, PausaGeralChamados } from "../models/chamado.model";
+import { tempoAtivoChamadoMs, tempoPausaIndividualMs, totalPausaGeralMs } from "../utils/tempo-chamado.util";
 
 @Injectable({
   providedIn: "root"
@@ -29,7 +30,14 @@ export class ChamadosService {
   });
   readonly todosState$ = this.todosStateSubject.asObservable();
   readonly todos$ = this.todosState$.pipe(map((state) => state.data));
+  private readonly pausaGeralSubject = new BehaviorSubject<DataState<PausaGeralChamados>>({
+    status: "loading",
+    data: { iniciadaEm: null, acumuladoMs: 0 },
+    error: null
+  });
+  readonly pausaGeral$ = this.pausaGeralSubject.asObservable();
   private unsubscribeTodos?: () => void;
+  private unsubscribePausaGeral?: () => void;
   private currentUid: string | null = null;
 
   constructor(
@@ -55,6 +63,19 @@ export class ChamadosService {
     return collection(this.firebase.db, "users", uid, "chamados");
   }
 
+  private getUsuarioRef(uid: string) {
+    return doc(this.firebase.db, "users", uid);
+  }
+
+  private lerPausaGeral(dados?: DocumentData): PausaGeralChamados {
+    const pausa = dados?.["pausaGeralChamados"];
+    return {
+      iniciadaEm: this.getTimestamp(pausa?.iniciadaEm),
+      acumuladoMs: Math.max(0, this.normalizeTempoAtendimentoMinutos(pausa?.acumuladoMs) ?? 0),
+      retomadaEm: this.getTimestamp(pausa?.retomadaEm)
+    };
+  }
+
   private getUidOrThrow(): string {
     const uid = this.auth.getUid();
     if (!uid) {
@@ -73,7 +94,6 @@ export class ChamadosService {
     tempoAtendimentoMinutos?: number | null;
   }) {
     const uid = this.getUidOrThrow();
-    const dataInicioAtendimento = Timestamp.now();
     const tempoAtendimentoMinutos = this.normalizeTempoAtendimentoMinutos(
       data.tempoAtendimentoMinutos
     );
@@ -92,16 +112,26 @@ export class ChamadosService {
       criadoEm: serverTimestamp() as any,
       dataFechamento: null,
       concluidoEm: null,
-      dataInicioAtendimento,
       dataFimAtendimento: null,
       tempoAtendimento: tempoAtendimentoMinutos,
       tempoAtendimentoMinutos,
       tipoCadastro: "novo"
     };
-    const ref = await addDoc(this.getChamadosCol(uid), payload);
+    const ref = doc(this.getChamadosCol(uid));
+    const tempos = await runTransaction(this.firebase.db, async (transaction) => {
+      const pausa = this.lerPausaGeral((await transaction.get(this.getUsuarioRef(uid))).data());
+      const inicio = Timestamp.now();
+      const campos = {
+        dataInicioAtendimento: inicio,
+        pausaGeralNaAberturaMs: totalPausaGeralMs(pausa, inicio.toMillis())
+      };
+      transaction.set(ref, { ...payload, ...campos });
+      return campos;
+    });
     this.applyLocalUpsert({
       id: ref.id,
       ...payload,
+      ...tempos,
       criadoEm: Timestamp.now()
     });
   }
@@ -204,20 +234,22 @@ export class ChamadosService {
       if (!chamado) throw new Error("Chamado não encontrado.");
       if (chamado.status === "concluido") return null;
 
+      const pausa = this.lerPausaGeral((await transaction.get(this.getUsuarioRef(uid))).data());
       const dataFimAtendimento = Timestamp.now();
       const dataInicioAtendimento = this.getInicioAtendimento(chamado);
-      const tempoPausadoMs = this.getTempoPausadoMs(chamado, dataFimAtendimento);
       const patch = { ...payload, dataFimAtendimento };
-      if (this.getTimestamp(chamado.pausaAtendimentoDesde)) {
-        patch.pausaAtendimentoDesde = null;
-        patch.tempoPausadoMs = tempoPausadoMs;
-      }
       if (dataInicioAtendimento) {
-        const minutos = this.calcularTempoAtendimentoMinutos(dataInicioAtendimento, dataFimAtendimento, tempoPausadoMs);
+        const inicio = dataInicioAtendimento.toMillis();
+        const fim = dataFimAtendimento.toMillis();
+        const ativoMs = tempoAtivoChamadoMs(chamado, inicio, pausa, fim);
+        const minutos = Math.floor(ativoMs / 60_000);
         patch.dataInicioAtendimento = dataInicioAtendimento;
+        // O chamado concluído carrega o desconto total, incluindo a pausa geral.
+        patch.tempoPausadoMs = Math.max(0, fim - inicio - ativoMs);
         patch.tempoAtendimentoMinutos = minutos;
         patch.tempoAtendimento = minutos;
       }
+      patch.pausaAtendimentoDesde = null;
 
       transaction.update(ref, patch);
       return patch;
@@ -231,6 +263,23 @@ export class ChamadosService {
     });
   }
 
+  async alterarPausaGeral(pausar: boolean): Promise<void> {
+    const ref = this.getUsuarioRef(this.getUidOrThrow());
+    await runTransaction(this.firebase.db, async (transaction) => {
+      const pausa = this.lerPausaGeral((await transaction.get(ref)).data());
+      if (Boolean(pausa.iniciadaEm) === pausar) return;
+
+      const agora = Timestamp.now();
+      transaction.set(ref, {
+        pausaGeralChamados: {
+          iniciadaEm: pausar ? agora : null,
+          acumuladoMs: totalPausaGeralMs(pausa, agora.toMillis()),
+          retomadaEm: pausar ? pausa.retomadaEm ?? null : agora
+        }
+      }, { merge: true });
+    });
+  }
+
   async alterarPausaAtendimento(id: string, pausar: boolean): Promise<boolean> {
     const uid = this.getUidOrThrow();
     const ref = doc(this.firebase.db, "users", uid, "chamados", id);
@@ -241,10 +290,14 @@ export class ChamadosService {
       const pausaAtiva = this.getTimestamp(chamado.pausaAtendimentoDesde);
       if (Boolean(pausaAtiva) === pausar) return null;
 
+      const pausaGeral = this.lerPausaGeral((await transaction.get(this.getUsuarioRef(uid))).data());
+      if (pausaGeral.iniciadaEm) throw new Error("Desative a pausa geral para alterar a pausa individual.");
+
       const agora = Timestamp.now();
+      const totalGeral = totalPausaGeralMs(pausaGeral, agora.toMillis());
       const campos = pausar
-        ? { pausaAtendimentoDesde: agora }
-        : { pausaAtendimentoDesde: null, tempoPausadoMs: this.getTempoPausadoMs(chamado, agora) };
+        ? { pausaAtendimentoDesde: agora, pausaGeralNaPausaIndividualMs: totalGeral }
+        : { pausaAtendimentoDesde: null, tempoPausadoMs: tempoPausaIndividualMs(chamado, totalGeral, agora.toMillis()) };
       transaction.update(ref, campos);
       return campos;
     });
@@ -253,7 +306,8 @@ export class ChamadosService {
   }
 
   async updateChamado(id: string, data: Partial<Omit<Chamado,
-    "dataInicioAtendimento" | "dataFimAtendimento" | "pausaAtendimentoDesde" | "tempoPausadoMs"
+    "dataInicioAtendimento" | "dataFimAtendimento" | "pausaAtendimentoDesde" | "tempoPausadoMs" |
+    "pausaGeralNaAberturaMs" | "pausaGeralNaPausaIndividualMs"
   >>) {
     const uid = this.getUidOrThrow();
     const ref = doc(this.firebase.db, "users", uid, "chamados", id);
@@ -359,6 +413,19 @@ export class ChamadosService {
   }
 
   private startListener(uid: string) {
+    this.unsubscribePausaGeral = onSnapshot(
+      this.getUsuarioRef(uid),
+      (snapshot) => this.zone.run(() => this.pausaGeralSubject.next({
+        status: "ready",
+        data: this.lerPausaGeral(snapshot.data()),
+        error: null
+      })),
+      (error) => this.zone.run(() => this.pausaGeralSubject.next({
+        status: "error",
+        data: this.pausaGeralSubject.value.data,
+        error: this.toErrorMessage(error)
+      }))
+    );
     this.unsubscribeTodos = onSnapshot(
       this.getChamadosCol(uid),
       (snapshot) => {
@@ -389,6 +456,13 @@ export class ChamadosService {
       this.unsubscribeTodos();
       this.unsubscribeTodos = undefined;
     }
+    this.unsubscribePausaGeral?.();
+    this.unsubscribePausaGeral = undefined;
+    this.zone.run(() => this.pausaGeralSubject.next({
+      status: "loading",
+      data: { iniciadaEm: null, acumuladoMs: 0 },
+      error: null
+    }));
     this.currentUid = null;
   }
 
