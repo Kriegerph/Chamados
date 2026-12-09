@@ -16,7 +16,7 @@ import { BehaviorSubject, map } from "rxjs";
 import { DataState } from "../models/data-state.model";
 import { AuthService, AuthState } from "./auth.service";
 import { FirebaseService } from "./firebase.service";
-import { Chamado, PausaGeralChamados } from "../models/chamado.model";
+import { Chamado, MotivoPausaAtendimento, PausaGeralChamados } from "../models/chamado.model";
 import { tempoAtivoChamadoMs, tempoPausaIndividualMs, totalPausaGeralMs } from "../utils/tempo-chamado.util";
 
 @Injectable({
@@ -250,6 +250,7 @@ export class ChamadosService {
         patch.tempoAtendimento = minutos;
       }
       patch.pausaAtendimentoDesde = null;
+      patch.motivoPausaAtendimento = null;
 
       transaction.update(ref, patch);
       return patch;
@@ -280,7 +281,11 @@ export class ChamadosService {
     });
   }
 
-  async alterarPausaAtendimento(id: string, pausar: boolean): Promise<boolean> {
+  async alterarPausaAtendimento(
+    id: string,
+    pausar: boolean,
+    motivo: MotivoPausaAtendimento | null = null
+  ): Promise<boolean> {
     const uid = this.getUidOrThrow();
     const ref = doc(this.firebase.db, "users", uid, "chamados", id);
     const patch = await runTransaction(this.firebase.db, async (transaction) => {
@@ -296,8 +301,16 @@ export class ChamadosService {
       const agora = Timestamp.now();
       const totalGeral = totalPausaGeralMs(pausaGeral, agora.toMillis());
       const campos = pausar
-        ? { pausaAtendimentoDesde: agora, pausaGeralNaPausaIndividualMs: totalGeral }
-        : { pausaAtendimentoDesde: null, tempoPausadoMs: tempoPausaIndividualMs(chamado, totalGeral, agora.toMillis()) };
+        ? {
+          pausaAtendimentoDesde: agora,
+          pausaGeralNaPausaIndividualMs: totalGeral,
+          motivoPausaAtendimento: motivo
+        }
+        : {
+          pausaAtendimentoDesde: null,
+          motivoPausaAtendimento: null,
+          tempoPausadoMs: tempoPausaIndividualMs(chamado, totalGeral, agora.toMillis())
+        };
       transaction.update(ref, campos);
       return campos;
     });
@@ -307,7 +320,7 @@ export class ChamadosService {
 
   async updateChamado(id: string, data: Partial<Omit<Chamado,
     "dataInicioAtendimento" | "dataFimAtendimento" | "pausaAtendimentoDesde" | "tempoPausadoMs" |
-    "pausaGeralNaAberturaMs" | "pausaGeralNaPausaIndividualMs"
+    "pausaGeralNaAberturaMs" | "pausaGeralNaPausaIndividualMs" | "motivoPausaAtendimento"
   >>) {
     const uid = this.getUidOrThrow();
     const ref = doc(this.firebase.db, "users", uid, "chamados", id);

@@ -3,6 +3,7 @@ import { Timestamp } from "firebase/firestore";
 export type StatusChamado = "aberto" | "concluido";
 export type TipoCadastro = "novo" | "antigo";
 export type OrigemChamado = "manual" | "whatsapp";
+export type MotivoPausaAtendimento = "aguardando_cliente";
 
 export interface PausaGeralChamados {
   iniciadaEm: Timestamp | null;
@@ -33,6 +34,7 @@ export interface Chamado {
   dataInicioAtendimento?: Timestamp | null;
   dataFimAtendimento?: Timestamp | null;
   pausaAtendimentoDesde?: Timestamp | null;
+  motivoPausaAtendimento?: MotivoPausaAtendimento | null;
   tempoPausadoMs?: number;
   pausaGeralNaAberturaMs?: number;
   pausaGeralNaPausaIndividualMs?: number;

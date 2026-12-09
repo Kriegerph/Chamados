@@ -4,7 +4,7 @@ import { FormsModule } from "@angular/forms";
 import { Router } from "@angular/router";
 import { Timestamp } from "firebase/firestore";
 import { BehaviorSubject, combineLatest, defer, map, Observable, startWith, timer } from "rxjs";
-import { Chamado, OrigemChamado, PausaGeralChamados } from "../../models/chamado.model";
+import { Chamado, MotivoPausaAtendimento, OrigemChamado, PausaGeralChamados } from "../../models/chamado.model";
 import { Cliente } from "../../models/cliente.model";
 import { DataState } from "../../models/data-state.model";
 import { Empresa, Funcionario } from "../../models/empresa.model";
@@ -20,9 +20,10 @@ type AbertoItemView = Chamado & {
   principalLabel: string;
   secondaryLabel: string;
   isLegacy: boolean;
+  aguardandoDesde: number | null;
 };
 
-type FiltroFila = "todos" | "em-atendimento" | "pausados";
+type FiltroFila = "todos" | "em-atendimento" | "pausados" | "aguardando-cliente";
 
 type ControlesFila = {
   filtro: FiltroFila;
@@ -35,7 +36,7 @@ type AbertosViewModel = {
   erro: string | null;
   abertos: AbertoItemView[];
   chamadosVisiveis: AbertoItemView[];
-  pausados: number;
+  contagensFila: Record<FiltroFila, number>;
   pausaGeral: PausaGeralChamados;
   controlesFila: ControlesFila;
   clientes: Cliente[];
@@ -108,6 +109,7 @@ export class AbertosComponent {
 
   readonly alterandoPausa = new Set<string>();
   alterandoPausaGeral = false;
+  chamadoParaPausar: AbertoItemView | null = null;
   readonly agora$ = defer(() => timer(1000, 1000).pipe(
     map(() => Date.now()),
     startWith(Date.now())
@@ -115,7 +117,8 @@ export class AbertosComponent {
   readonly filtrosFila: ReadonlyArray<{ valor: FiltroFila; rotulo: string }> = [
     { valor: "todos", rotulo: "Todos" },
     { valor: "em-atendimento", rotulo: "Em atendimento" },
-    { valor: "pausados", rotulo: "Pausados" }
+    { valor: "pausados", rotulo: "Pausados" },
+    { valor: "aguardando-cliente", rotulo: "Aguardando cliente" }
   ];
   private readonly controlesFilaSubject = new BehaviorSubject<ControlesFila>({
     filtro: "todos",
@@ -555,15 +558,38 @@ export class AbertosComponent {
     }
   }
 
-  async alternarPausaAtendimento(item: Chamado) {
+  solicitarPausaAtendimento(item: AbertoItemView, dialog: HTMLDialogElement) {
+    if (item.pausaAtendimentoDesde) {
+      void this.alterarPausaAtendimento(item, false);
+      return;
+    }
+    this.chamadoParaPausar = item;
+    dialog.showModal();
+  }
+
+  confirmarPausaAtendimento(dialog: HTMLDialogElement, motivo: MotivoPausaAtendimento | null) {
+    const item = this.chamadoParaPausar;
+    dialog.close();
+    if (item) void this.alterarPausaAtendimento(item, true, motivo);
+  }
+
+  private async alterarPausaAtendimento(
+    item: Chamado,
+    pausar: boolean,
+    motivo: MotivoPausaAtendimento | null = null
+  ) {
     const id = item.id;
     if (!id || this.alterandoPausa.has(id)) return;
 
-    const pausar = !item.pausaAtendimentoDesde;
     this.alterandoPausa.add(id);
     try {
-      const alterado = await this.chamadosService.alterarPausaAtendimento(id, pausar);
-      if (alterado) this.toast.show(pausar ? "Tempo pausado." : "Contagem retomada.", "success");
+      const alterado = await this.chamadosService.alterarPausaAtendimento(id, pausar, motivo);
+      if (alterado) {
+        const mensagem = motivo === "aguardando_cliente"
+          ? "Chamado marcado como aguardando cliente."
+          : pausar ? "Tempo pausado." : "Contagem retomada.";
+        this.toast.show(mensagem, "success");
+      }
     } catch (error) {
       const mensagem = error instanceof Error ? error.message : "Tente novamente.";
       this.toast.show(`Não foi possível ${pausar ? "pausar" : "retomar"} o chamado. ${mensagem}`, "error");
@@ -612,7 +638,11 @@ export class AbertosComponent {
     const inicio = (item.dataInicioAtendimento ?? item.criadoEm)?.toMillis();
     if (inicio === undefined || !Number.isFinite(inicio)) return "—";
 
-    const segundos = Math.floor(tempoAtivoChamadoMs(item, inicio, pausaGeral, agora) / 1000);
+    return this.formatarDuracao(tempoAtivoChamadoMs(item, inicio, pausaGeral, agora));
+  }
+
+  formatarDuracao(duracaoMs: number): string {
+    const segundos = Math.floor(Math.max(0, duracaoMs) / 1000);
     const horas = Math.floor(segundos / 3600);
     const minutos = Math.floor(segundos / 60) % 60;
     return [horas, minutos, segundos % 60].map((parte) => String(parte).padStart(2, "0")).join(":");
@@ -640,11 +670,12 @@ export class AbertosComponent {
     const busca = this.normalizarBuscaFila(controlesFila.busca.trim());
     const pausaGeral = pausaGeralState.data;
     const estaPausado = (item: Chamado) => Boolean(pausaGeral.iniciadaEm || item.pausaAtendimentoDesde);
+    const aguardandoCliente = (item: AbertoItemView) => item.aguardandoDesde !== null;
+    const pausados = abertos.filter(estaPausado).length;
     const chamadosVisiveis = abertos.filter((item) => {
-      if (controlesFila.filtro !== "todos" &&
-          estaPausado(item) !== (controlesFila.filtro === "pausados")) {
-        return false;
-      }
+      if (controlesFila.filtro === "aguardando-cliente" && !aguardandoCliente(item)) return false;
+      if (controlesFila.filtro === "pausados" && !estaPausado(item)) return false;
+      if (controlesFila.filtro === "em-atendimento" && estaPausado(item)) return false;
       return !busca || this.normalizarBuscaFila(
         [item.principalLabel, item.secondaryLabel, item.motivo, item.telefoneOrigem].join(" ")
       ).includes(busca);
@@ -669,7 +700,12 @@ export class AbertosComponent {
         (this.somenteCadastroConcluido ? null : pausaGeralState.error),
       abertos,
       chamadosVisiveis,
-      pausados: abertos.filter(estaPausado).length,
+      contagensFila: {
+        todos: abertos.length,
+        "em-atendimento": abertos.length - pausados,
+        pausados,
+        "aguardando-cliente": abertos.filter(aguardandoCliente).length
+      },
       pausaGeral,
       controlesFila,
       clientes,
@@ -693,7 +729,10 @@ export class AbertosComponent {
       ...item,
       principalLabel,
       secondaryLabel: item.funcionario || "",
-      isLegacy: !this.isChamadoEmpresa(item)
+      isLegacy: !this.isChamadoEmpresa(item),
+      aguardandoDesde: item.motivoPausaAtendimento === "aguardando_cliente"
+        ? item.pausaAtendimentoDesde?.toMillis() ?? null
+        : null
     };
   }
 

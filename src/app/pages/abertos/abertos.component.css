@@ -150,6 +150,11 @@
   --estado-fundo: #fff3df;
 }
 
+.fila-chamado-aguardando {
+  --estado-texto: #6036a0;
+  --estado-fundo: #f4edff;
+}
+
 .fila-detalhes {
   min-width: 0;
   overflow-wrap: anywhere;
@@ -234,6 +239,19 @@
   font-weight: 700;
 }
 
+.fila-espera {
+  width: 100%;
+  margin-top: 3px;
+  padding-top: 5px;
+  border-top: 1px solid #ded0f1;
+  font-size: 11px;
+}
+
+.fila-espera b {
+  margin-inline-start: 3px;
+  font-variant-numeric: tabular-nums;
+}
+
 .action-buttons {
   display: grid;
   grid-template-columns: repeat(2, minmax(72px, 1fr));
@@ -264,6 +282,36 @@
   background: var(--estado-fundo);
   border-color: #e6bd84;
   color: var(--estado-texto);
+}
+
+.fila-chamado-aguardando .abertos-pausa-ativa {
+  border-color: #ded0f1;
+}
+
+.abertos-pausa-dialog {
+  width: min(480px, calc(100% - 28px));
+  padding: 20px;
+  border: 1px solid #dbe3ee;
+  border-radius: 16px;
+  background: #fff;
+  box-shadow: 0 20px 50px rgb(15 23 42 / 18%);
+}
+
+.abertos-pausa-dialog::backdrop {
+  background: rgb(15 23 42 / 42%);
+}
+
+.abertos-pausa-dialog p {
+  margin: 6px 0 16px;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+.abertos-pausa-opcoes {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
 }
 
 .abertos-action-btn-danger {

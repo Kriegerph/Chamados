@@ -39,10 +39,7 @@
           (click)="atualizarControlesFila({ filtro: filtro.valor })"
         >
           {{ filtro.rotulo }}
-          <strong>
-            {{ filtro.valor === 'todos' ? vm.abertos.length
-              : filtro.valor === 'pausados' ? vm.pausados : vm.abertos.length - vm.pausados }}
-          </strong>
+          <strong>{{ vm.contagensFila[filtro.valor] }}</strong>
         </button>
       </div>
 
@@ -84,6 +81,7 @@
           class="fila-chamado"
           *ngFor="let item of vm.chamadosVisiveis; trackBy: rastrearChamado"
           [class.fila-chamado-pausado]="!!(item.pausaAtendimentoDesde || vm.pausaGeral.iniciadaEm)"
+          [class.fila-chamado-aguardando]="item.aguardandoDesde !== null"
         >
           <div class="fila-detalhes">
             <div class="fila-metadados">
@@ -97,12 +95,21 @@
 
           <div class="fila-cronometro">
             <span class="fila-status">
-              {{ item.pausaAtendimentoDesde ? 'Pausado' : vm.pausaGeral.iniciadaEm ? 'Pausa geral' : 'Em atendimento' }}
+              @if (item.aguardandoDesde !== null) {
+                Aguardando cliente
+              } @else {
+                {{ item.pausaAtendimentoDesde ? 'Pausado' : vm.pausaGeral.iniciadaEm ? 'Pausa geral' : 'Em atendimento' }}
+              }
             </span>
             <strong role="timer" aria-label="Tempo de atendimento">
               {{ agora === null ? '—' : formatarCronometro(item, agora, vm.pausaGeral) }}
             </strong>
             <span class="fila-tempo-label">Tempo ativo</span>
+            @if (item.aguardandoDesde !== null && agora !== null) {
+              <span class="fila-espera">
+                Espera <b role="timer" aria-label="Tempo aguardando cliente">{{ formatarDuracao(agora - item.aguardandoDesde) }}</b>
+              </span>
+            }
           </div>
 
           <div class="action-buttons">
@@ -112,7 +119,8 @@
               type="button"
               [disabled]="!item.id || alterandoPausa.has(item.id) || alterandoPausaGeral || !!vm.pausaGeral.iniciadaEm"
               [attr.title]="vm.pausaGeral.iniciadaEm ? 'Retome a fila para alterar a pausa individual.' : item.pausaAtendimentoDesde ? 'Retomar a contagem' : 'Pausar a contagem do tempo'"
-              (click)="alternarPausaAtendimento(item)"
+              [attr.aria-haspopup]="item.pausaAtendimentoDesde ? null : 'dialog'"
+              (click)="solicitarPausaAtendimento(item, pausaDialog)"
             >
               {{ item.pausaAtendimentoDesde ? 'Retomar' : 'Pausar' }}
             </button>
@@ -140,6 +148,25 @@
           </div>
         </li>
       </ul>
+      <dialog
+        #pausaDialog
+        class="abertos-pausa-dialog"
+        aria-labelledby="abertos-pausa-titulo"
+        aria-describedby="abertos-pausa-chamado"
+        (close)="chamadoParaPausar = null"
+      >
+        <h4 class="card-title" id="abertos-pausa-titulo">Pausar chamado</h4>
+        <p id="abertos-pausa-chamado">{{ chamadoParaPausar?.principalLabel }}</p>
+        <div class="abertos-pausa-opcoes">
+          <button class="btn secondary" type="button" (click)="pausaDialog.close()" autofocus>Cancelar</button>
+          <button class="btn secondary" type="button" (click)="confirmarPausaAtendimento(pausaDialog, null)">
+            Pausar sem motivo
+          </button>
+          <button class="btn primary" type="button" (click)="confirmarPausaAtendimento(pausaDialog, 'aguardando_cliente')">
+            Aguardando cliente
+          </button>
+        </div>
+      </dialog>
     </ng-container>
   </article>
 
