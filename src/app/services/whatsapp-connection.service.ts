@@ -5,6 +5,12 @@ import { AuthService } from "./auth.service";
 
 export type WhatsappConnectionState = "starting" | "qr" | "connected" | "disconnected" | "error";
 
+export interface WhatsappMessageResult {
+  kind: "created" | "resumed" | "ignored" | "error";
+  message: string;
+  at: string;
+}
+
 export interface WhatsappConnectionStatus {
   status: WhatsappConnectionState;
   connected: boolean;
@@ -14,6 +20,10 @@ export interface WhatsappConnectionStatus {
   qrDataUrl: string | null;
   firestoreConfigured: boolean;
   updatedAt: string;
+  diagnostics?: {
+    lastMessageReceivedAt: string | null;
+    lastMessageResult: WhatsappMessageResult | null;
+  };
 }
 
 @Injectable({
