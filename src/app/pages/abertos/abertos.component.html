@@ -95,8 +95,8 @@
 
           <div class="fila-cronometro">
             <span class="fila-status">
-              @if (item.aguardandoDesde !== null) {
-                Aguardando cliente
+              @if (item.motivoPausaAtendimento && item.aguardandoDesde !== null) {
+                {{ rotulosMotivoPausa[item.motivoPausaAtendimento] }}
               } @else {
                 {{ item.pausaAtendimentoDesde ? 'Pausado' : vm.pausaGeral.iniciadaEm ? 'Pausa geral' : 'Em atendimento' }}
               }
@@ -107,7 +107,7 @@
             <span class="fila-tempo-label">Tempo ativo</span>
             @if (item.aguardandoDesde !== null && agora !== null) {
               <span class="fila-espera">
-                Espera <b role="timer" aria-label="Tempo aguardando cliente">{{ formatarDuracao(agora - item.aguardandoDesde) }}</b>
+                Espera <b role="timer" aria-label="Tempo de espera">{{ formatarDuracao(agora - item.aguardandoDesde) }}</b>
               </span>
             }
           </div>
@@ -163,9 +163,16 @@
             Pausar sem motivo
           </button>
           <button class="btn primary" type="button" (click)="confirmarPausaAtendimento(pausaDialog, 'aguardando_cliente')">
-            Aguardando cliente
+            {{ rotulosMotivoPausa.aguardando_cliente }}
+          </button>
+          <button class="btn secondary" type="button" aria-describedby="abertos-pausa-sistema-ajuda"
+            (click)="confirmarPausaAtendimento(pausaDialog, 'esperando_resposta_sistema')">
+            {{ rotulosMotivoPausa.esperando_resposta_sistema }}
           </button>
         </div>
+        <p class="abertos-pausa-ajuda" id="abertos-pausa-sistema-ajuda">
+          Ao esperar resposta do sistema, mensagens do cliente mantêm o chamado pausado.
+        </p>
       </dialog>
     </ng-container>
   </article>

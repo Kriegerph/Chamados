@@ -222,6 +222,7 @@
 .fila-status::before {
   width: 6px;
   height: 6px;
+  flex-shrink: 0;
   border-radius: 50%;
   background: currentColor;
   content: "";
@@ -308,10 +309,19 @@
 }
 
 .abertos-pausa-opcoes {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
+}
+
+.abertos-pausa-opcoes .btn {
+  white-space: normal;
+}
+
+.abertos-pausa-dialog .abertos-pausa-ajuda {
+  margin: 12px 0 0;
+  font-size: 12px;
+  line-height: 1.4;
 }
 
 .abertos-action-btn-danger {

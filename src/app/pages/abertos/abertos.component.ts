@@ -110,6 +110,10 @@ export class AbertosComponent {
   readonly alterandoPausa = new Set<string>();
   alterandoPausaGeral = false;
   chamadoParaPausar: AbertoItemView | null = null;
+  readonly rotulosMotivoPausa: Record<MotivoPausaAtendimento, string> = {
+    aguardando_cliente: "Aguardando cliente",
+    esperando_resposta_sistema: "Esperando resposta do sistema"
+  };
   readonly agora$ = defer(() => timer(1000, 1000).pipe(
     map(() => Date.now()),
     startWith(Date.now())
@@ -585,8 +589,8 @@ export class AbertosComponent {
     try {
       const alterado = await this.chamadosService.alterarPausaAtendimento(id, pausar, motivo);
       if (alterado) {
-        const mensagem = motivo === "aguardando_cliente"
-          ? "Chamado marcado como aguardando cliente."
+        const mensagem = motivo
+          ? `Tempo pausado. ${this.rotulosMotivoPausa[motivo]}.`
           : pausar ? "Tempo pausado." : "Contagem retomada.";
         this.toast.show(mensagem, "success");
       }
@@ -670,7 +674,8 @@ export class AbertosComponent {
     const busca = this.normalizarBuscaFila(controlesFila.busca.trim());
     const pausaGeral = pausaGeralState.data;
     const estaPausado = (item: Chamado) => Boolean(pausaGeral.iniciadaEm || item.pausaAtendimentoDesde);
-    const aguardandoCliente = (item: AbertoItemView) => item.aguardandoDesde !== null;
+    const aguardandoCliente = (item: AbertoItemView) =>
+      item.motivoPausaAtendimento === "aguardando_cliente" && item.aguardandoDesde !== null;
     const pausados = abertos.filter(estaPausado).length;
     const chamadosVisiveis = abertos.filter((item) => {
       if (controlesFila.filtro === "aguardando-cliente" && !aguardandoCliente(item)) return false;
@@ -730,7 +735,7 @@ export class AbertosComponent {
       principalLabel,
       secondaryLabel: item.funcionario || "",
       isLegacy: !this.isChamadoEmpresa(item),
-      aguardandoDesde: item.motivoPausaAtendimento === "aguardando_cliente"
+      aguardandoDesde: item.motivoPausaAtendimento && this.rotulosMotivoPausa[item.motivoPausaAtendimento]
         ? item.pausaAtendimentoDesde?.toMillis() ?? null
         : null
     };
