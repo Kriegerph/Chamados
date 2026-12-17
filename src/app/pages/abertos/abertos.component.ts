@@ -564,9 +564,13 @@ export class AbertosComponent {
 
   solicitarPausaAtendimento(item: AbertoItemView, dialog: HTMLDialogElement) {
     if (item.pausaAtendimentoDesde) {
-      void this.alterarPausaAtendimento(item, false);
+      void this.alterarPausaAtendimento(item, "retomar");
       return;
     }
+    this.abrirMotivosPausa(item, dialog);
+  }
+
+  abrirMotivosPausa(item: AbertoItemView, dialog: HTMLDialogElement) {
     this.chamadoParaPausar = item;
     dialog.showModal();
   }
@@ -574,12 +578,15 @@ export class AbertosComponent {
   confirmarPausaAtendimento(dialog: HTMLDialogElement, motivo: MotivoPausaAtendimento | null) {
     const item = this.chamadoParaPausar;
     dialog.close();
-    if (item) void this.alterarPausaAtendimento(item, true, motivo);
+    if (item) {
+      const acao = item.pausaAtendimentoDesde ? "alterar motivo" : "pausar";
+      void this.alterarPausaAtendimento(item, acao, motivo);
+    }
   }
 
   private async alterarPausaAtendimento(
     item: Chamado,
-    pausar: boolean,
+    acao: "pausar" | "retomar" | "alterar motivo",
     motivo: MotivoPausaAtendimento | null = null
   ) {
     const id = item.id;
@@ -587,6 +594,15 @@ export class AbertosComponent {
 
     this.alterandoPausa.add(id);
     try {
+      if (acao === "alterar motivo") {
+        if (!item.pausaAtendimentoDesde) return;
+        const alterado = await this.chamadosService.alterarMotivoPausaAtendimento(
+          id, item.pausaAtendimentoDesde, motivo
+        );
+        if (alterado) this.toast.show("Motivo da pausa atualizado.", "success");
+        return;
+      }
+      const pausar = acao === "pausar";
       const alterado = await this.chamadosService.alterarPausaAtendimento(id, pausar, motivo);
       if (alterado) {
         const mensagem = motivo
@@ -596,7 +612,8 @@ export class AbertosComponent {
       }
     } catch (error) {
       const mensagem = error instanceof Error ? error.message : "Tente novamente.";
-      this.toast.show(`Não foi possível ${pausar ? "pausar" : "retomar"} o chamado. ${mensagem}`, "error");
+      const operacao = acao === "alterar motivo" ? "alterar o motivo da pausa" : `${acao} o chamado`;
+      this.toast.show(`Não foi possível ${operacao}. ${mensagem}`, "error");
     } finally {
       this.alterandoPausa.delete(id);
       this.cdr.markForCheck();

@@ -145,6 +145,16 @@
             >
               Finalizar
             </button>
+            <button
+              *ngIf="item.pausaAtendimentoDesde"
+              class="btn abertos-action-btn abertos-action-btn-neutral abertos-alterar-motivo"
+              type="button"
+              aria-haspopup="dialog"
+              [disabled]="!item.id || alterandoPausa.has(item.id)"
+              (click)="abrirMotivosPausa(item, pausaDialog)"
+            >
+              Alterar motivo da pausa
+            </button>
           </div>
         </li>
       </ul>
@@ -155,17 +165,22 @@
         aria-describedby="abertos-pausa-chamado"
         (close)="chamadoParaPausar = null"
       >
-        <h4 class="card-title" id="abertos-pausa-titulo">Pausar chamado</h4>
+        @let editandoMotivo = !!chamadoParaPausar?.pausaAtendimentoDesde;
+        @let motivoAtual = chamadoParaPausar?.motivoPausaAtendimento ?? null;
+        <h4 class="card-title" id="abertos-pausa-titulo">{{ editandoMotivo ? 'Alterar motivo da pausa' : 'Pausar chamado' }}</h4>
         <p id="abertos-pausa-chamado">{{ chamadoParaPausar?.principalLabel }}</p>
         <div class="abertos-pausa-opcoes">
           <button class="btn secondary" type="button" (click)="pausaDialog.close()" autofocus>Cancelar</button>
-          <button class="btn secondary" type="button" (click)="confirmarPausaAtendimento(pausaDialog, null)">
-            Pausar sem motivo
+          <button class="btn secondary" type="button" [disabled]="editandoMotivo && motivoAtual === null"
+            (click)="confirmarPausaAtendimento(pausaDialog, null)">
+            {{ editandoMotivo ? 'Sem motivo' : 'Pausar sem motivo' }}
           </button>
-          <button class="btn primary" type="button" (click)="confirmarPausaAtendimento(pausaDialog, 'aguardando_cliente')">
+          <button class="btn primary" type="button" [disabled]="editandoMotivo && motivoAtual === 'aguardando_cliente'"
+            (click)="confirmarPausaAtendimento(pausaDialog, 'aguardando_cliente')">
             {{ rotulosMotivoPausa.aguardando_cliente }}
           </button>
           <button class="btn secondary" type="button" aria-describedby="abertos-pausa-sistema-ajuda"
+            [disabled]="editandoMotivo && motivoAtual === 'esperando_resposta_sistema'"
             (click)="confirmarPausaAtendimento(pausaDialog, 'esperando_resposta_sistema')">
             {{ rotulosMotivoPausa.esperando_resposta_sistema }}
           </button>

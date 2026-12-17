@@ -318,6 +318,28 @@ export class ChamadosService {
     return patch !== null;
   }
 
+  async alterarMotivoPausaAtendimento(
+    id: string,
+    inicioPausa: Timestamp,
+    motivo: MotivoPausaAtendimento | null
+  ): Promise<boolean> {
+    const uid = this.getUidOrThrow();
+    const ref = doc(this.firebase.db, "users", uid, "chamados", id);
+    return runTransaction(this.firebase.db, async (transaction) => {
+      const chamado = (await transaction.get(ref)).data() as Chamado | undefined;
+      if (chamado?.status !== "aberto") throw new Error("O chamado não está mais em aberto.");
+
+      const pausaAtiva = this.getTimestamp(chamado.pausaAtendimentoDesde);
+      if (!pausaAtiva?.isEqual(inicioPausa)) {
+        throw new Error("A pausa mudou enquanto o menu estava aberto. Confira o estado atual do chamado.");
+      }
+      if ((chamado.motivoPausaAtendimento ?? null) === motivo) return false;
+
+      transaction.update(ref, { motivoPausaAtendimento: motivo });
+      return true;
+    });
+  }
+
   async updateChamado(id: string, data: Partial<Omit<Chamado,
     "dataInicioAtendimento" | "dataFimAtendimento" | "pausaAtendimentoDesde" | "tempoPausadoMs" |
     "pausaGeralNaAberturaMs" | "pausaGeralNaPausaIndividualMs" | "motivoPausaAtendimento"
