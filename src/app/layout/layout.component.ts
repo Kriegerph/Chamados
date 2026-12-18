@@ -6,6 +6,7 @@ import {
   ElementRef,
   HostListener
 } from "@angular/core";
+import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { NavigationEnd, Router, RouterOutlet } from "@angular/router";
 import { User } from "firebase/auth";
 import { filter, map, Observable, startWith, tap } from "rxjs";
@@ -34,6 +35,7 @@ export class LayoutComponent {
 
   sidebarOpen = true;
   mobileMode = false;
+  private saindo = false;
 
   private readonly titleByRoute: Record<string, string> = {
     dashboard: "Dashboard",
@@ -56,6 +58,18 @@ export class LayoutComponent {
   ) {
     this.toast$ = this.toast.toast$ as Observable<ToastViewModel | null>;
     this.user$ = this.auth.authState$;
+    this.auth.authViewState$
+      .pipe(
+        filter((state) => state.status === "unauthenticated"),
+        takeUntilDestroyed()
+      )
+      .subscribe(() => {
+        if (this.saindo) return;
+        void this.router.navigate(["/login"], {
+          queryParams: { returnUrl: this.router.url, sessao: "encerrada" },
+          replaceUrl: true
+        });
+      });
     this.pageTitle$ = this.router.events
       .pipe(
         startWith(new NavigationEnd(0, this.router.url, this.router.url)),
@@ -86,8 +100,16 @@ export class LayoutComponent {
   }
 
   async sair() {
-    await this.auth.signOut();
-    this.router.navigate(["/login"]);
+    if (this.saindo) return;
+    this.saindo = true;
+    try {
+      await this.auth.signOut();
+      await this.router.navigate(["/login"], { replaceUrl: true });
+    } catch {
+      this.toast.show("Não foi possível sair. Tente novamente.", "error");
+    } finally {
+      this.saindo = false;
+    }
   }
 
   private updateViewportState(width: number) {

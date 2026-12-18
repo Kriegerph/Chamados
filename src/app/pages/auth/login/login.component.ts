@@ -23,6 +23,10 @@ export class LoginComponent {
     private readonly route: ActivatedRoute
   ) {}
 
+  get sessaoEncerrada(): boolean {
+    return this.route.snapshot.queryParamMap.get("sessao") === "encerrada";
+  }
+
   async entrar() {
     this.erro = "";
     const email = this.email.trim();
@@ -66,6 +70,8 @@ export class LoginComponent {
         return "Credenciais inválidas.";
       case "auth/too-many-requests":
         return "Muitas tentativas. Tente novamente mais tarde.";
+      case "auth/network-request-failed":
+        return "Falha de conexão ao entrar. Confira sua internet e tente novamente.";
       default:
         return "Erro ao entrar.";
     }

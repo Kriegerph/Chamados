@@ -1,6 +1,7 @@
 <div class="auth-wrap">
   <div class="card auth-card">
     <h2>Entrar</h2>
+    <p *ngIf="sessaoEncerrada" role="status">Sua sessão foi encerrada. Entre novamente para voltar à tela anterior.</p>
     <form class="form" (ngSubmit)="entrar()">
       <label>
         Email

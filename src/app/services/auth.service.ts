@@ -1,8 +1,12 @@
 import { Injectable, NgZone } from "@angular/core";
 import {
+  Auth,
   User,
+  browserLocalPersistence,
+  browserSessionPersistence,
   createUserWithEmailAndPassword,
-  getAuth,
+  indexedDBLocalPersistence,
+  initializeAuth,
   onAuthStateChanged,
   signInWithEmailAndPassword,
   signOut as firebaseSignOut
@@ -23,7 +27,7 @@ export interface AuthState {
   providedIn: "root"
 })
 export class AuthService {
-  private readonly auth: ReturnType<typeof getAuth>;
+  private readonly auth: Auth;
   private readonly authStateSubject = new BehaviorSubject<AuthState>({
     status: "loading",
     user: null,
@@ -37,7 +41,10 @@ export class AuthService {
     private readonly firebase: FirebaseService,
     private readonly zone: NgZone
   ) {
-    this.auth = getAuth(this.firebase.app);
+    this.auth = initializeAuth(this.firebase.app, {
+      // Restaura sessões antigas do IndexedDB e migra para o armazenamento local quando disponível.
+      persistence: [browserLocalPersistence, indexedDBLocalPersistence, browserSessionPersistence]
+    });
     onAuthStateChanged(
       this.auth,
       (user) => {
